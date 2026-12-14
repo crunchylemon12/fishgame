@@ -59,6 +59,12 @@ function escapeHtml(text) {
     return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
 
+// Claude: Sends the player back to the game with a short reason, so the page can show what went wrong.
+// Claude: The reasons are fixed words (never Discord's own text), so nothing unexpected ends up on the page.
+function loginFailed(res, reason) {
+    res.redirect('/?login_error=' + reason);
+}
+
 // Claude: Creates a login session for a Discord user and returns the cookie that holds it.
 async function createSessionCookie(userId) {
     const token = crypto.randomBytes(32).toString('hex');
@@ -121,7 +127,7 @@ app.get('/login', async (req, res) => {
         res.redirect('https://discord.com/oauth2/authorize?' + params);
     } catch (err) {
         console.error('Starting login failed:', err);
-        res.redirect('/');
+        loginFailed(res, 'server');
     }
 });
 
@@ -129,14 +135,16 @@ app.get('/login', async (req, res) => {
 // Claude: On iPhone this can open in a different browser from the one the player started in.
 app.get('/auth/discord/callback', async (req, res) => {
     try {
-        const { code, state } = req.query;
-        if (!code || !state) return res.redirect('/');
+        const { code, state, error } = req.query;
+        // Claude: Discord sends ?error=access_denied when the player presses Cancel instead of Authorize.
+        if (error === 'access_denied') return loginFailed(res, 'cancelled');
+        if (!code || !state) return loginFailed(res, 'discord');
 
         // Claude: The state must match a login started in the last 10 minutes that hasn't been used yet.
         const pending = await loginsDb.findOne({ _id: String(state) });
         if (!pending || pending.userId) {
             console.log('Login failed: unknown, expired or already used state');
-            return res.redirect('/');
+            return loginFailed(res, 'expired');
         }
 
         // Claude: Trades the code for an access token. This needs the client secret, so it can only happen on the server.
@@ -152,8 +160,13 @@ app.get('/auth/discord/callback', async (req, res) => {
             })
         });
         if (!tokenRes.ok) {
-            console.log('Login failed: Discord rejected the code', tokenRes.status);
-            return res.redirect('/');
+            // Claude: Logs Discord's reply so the cause shows in Render's Logs (for example a 429 rate limit and how long it lasts).
+            const body = (await tokenRes.text()).slice(0, 200);
+            console.log('Login failed: Discord rejected the code', tokenRes.status,
+                'retry-after', tokenRes.headers.get('retry-after'),
+                'scope', tokenRes.headers.get('x-ratelimit-scope'),
+                body);
+            return loginFailed(res, tokenRes.status === 429 ? 'rate_limited' : 'discord');
         }
         const tokenData = await tokenRes.json();
 
@@ -162,8 +175,13 @@ app.get('/auth/discord/callback', async (req, res) => {
             headers: { Authorization: 'Bearer ' + tokenData.access_token }
         });
         if (!userRes.ok) {
-            console.log('Login failed: could not get the Discord user', userRes.status);
-            return res.redirect('/');
+            // Claude: Same detail for the request that asks Discord who the player is.
+            const body = (await userRes.text()).slice(0, 200);
+            console.log('Login failed: could not get the Discord user', userRes.status,
+                'retry-after', userRes.headers.get('retry-after'),
+                'scope', userRes.headers.get('x-ratelimit-scope'),
+                body);
+            return loginFailed(res, userRes.status === 429 ? 'rate_limited' : 'discord');
         }
         const discordUser = await userRes.json();
 
@@ -207,7 +225,7 @@ app.get('/auth/discord/callback', async (req, res) => {
 </html>`);
     } catch (err) {
         console.error('Login failed:', err);
-        res.redirect('/');
+        loginFailed(res, 'server');
     }
 });
 
