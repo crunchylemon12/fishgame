@@ -65,7 +65,26 @@
             height: 100%;
             background: white;
             left: 0;
-        }       
+        }
+        #account, #bananas {
+            position: absolute;
+            top: 10px;
+            z-index: 1;
+            padding: 6px 10px;
+            background: rgba(0,0,0,0.5);
+            color: white;
+            border-radius: 6px;
+            font-size: 16px;
+        }
+        #account {
+            left: 10px;
+        }
+        #bananas {
+            right: 10px;
+        }
+        #account a {
+            color: white;
+        }
     </style>
 
 </head>
@@ -76,6 +95,8 @@
         </svg>
         <div id="bobber"></div>
         <img id="player" src="player.png" alt="Player" style="display: none">
+        <div id="account"><a href="/login">Log in with Discord</a></div>
+        <div id="bananas">bananas: 0</div>
     </div>
 
 
@@ -94,6 +115,7 @@
         const player = document.getElementById('player');
         const bobber = document.getElementById('bobber');
         const castLine = document.getElementById('cast-line');
+        const bananaDisplay = document.getElementById('bananas');
 
         const shorePoints = [
             { x: 0.05, y: 0.63 },
@@ -106,13 +128,6 @@
 
         let rodTip = { x: 0, y: 0 };
 
-        const weightedItems = [
-            {name: 'Common', weight: 60},
-            {name: 'Uncommon', weight: 25},
-            {name: 'Rare', weight: 10},
-            {name: 'Very rare', weight: 4},
-            {name: 'Legendary', weight: 1}
-        ]
 
         function spawnPlayer(spotIndex) {
             const spot = shorePoints[spotIndex];
@@ -169,22 +184,6 @@
         }
 
 
-        // for picking which fish was caught
-        function pickWeighted(items) {
-            // adds up all weights
-            const totalWeight = items.reduce((sum, item) => sum + item.weight, 0);
-
-            // pick a random number between 0 and totalweight
-            let random = Math.random() * totalWeight;
-
-            // subtract weights until random drops below 0
-            for (const item of items) {
-                if (random < item.weight) {
-                    return item.name;
-                }
-                random -= item.weight;
-            }
-        }
         let pos = 0, zoneStart = 0, loop, active = false;
 
         function start() {
@@ -210,7 +209,12 @@
         function end(win) {
             active = false;
             clearInterval(loop);
-            msg.textContent = win ? 'You caught: ' + pickWeighted(weightedItems) : 'The fish got away!';
+            if (win) {
+                msg.textContent = 'Reeling it in...';
+                send({type: 'catch'});
+            } else {
+                msg.textContent = 'The fish got away!';
+            }
             setTimeout(() => {
                 popup.close();
                 bobber.style.display = 'none';
@@ -237,11 +241,16 @@
                 myId = data.id;
                 
                 spawnPlayer(data.spot);
+                showAccount(data.name);
+                bananaDisplay.textContent = 'bananas ' + data.bananas;
                 // draws everyone who is already online
                 for (const id in data.players) addOther(id, data.players[id].spot);
                 
             } else if (data.type === 'spawn') {
                 addOther(data.id, data.spot);
+            } else if (data.type === 'caught') {
+                msg.textContent = 'You caught: ' + data.fish + ' (+' + data.earned + ' bananas)';
+                bananaDisplay.textContent = 'bananas: ' + data.bananas;
             } else if (data.type === 'cast' && others[data.id]) {
                 const o = others[data.id];
                 o.bobber.style.left = data.x + 'px';
@@ -289,6 +298,10 @@
             document.getElementById('line-svg').appendChild(l);
 
             others[id] = { img, bobber: b, line: l, tip };
+        }
+
+        function showAccount(name) {
+            if (name) document.getElementById('account').textContent = 'Hello, ' + name;
         }
 
     </script>
