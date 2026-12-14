@@ -262,7 +262,7 @@
                 spawnPlayer(data.spot);
                 document.getElementById('my-label').textContent = data.label;
                 showAccount(data.name);
-                bananaDisplay.textContent = 'bananas ' + data.bananas;
+                bananaDisplay.textContent = 'bananas: ' + data.bananas;
                 // draws everyone who is already online
                 for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label);
                 
