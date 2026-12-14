@@ -27,10 +27,10 @@ const wss = new WebSocketServer({ server });
 
 // Claude: Fish rarities. Kept on the server so players can't change their own odds or rewards.
 const rarities = [
-    { name: 'Common', weight: 60, bananas: 1 },
-    { name: 'Uncommon', weight: 25, bananas: 2 },
-    { name: 'Rare', weight: 10, bananas: 3 },
-    { name: 'Very rare', weight: 4, bananas: 4 },
+    { name: 'Common', weight: 60, bananas: 0 },
+    { name: 'Uncommon', weight: 25, bananas: 1 },
+    { name: 'Rare', weight: 10, bananas: 1 },
+    { name: 'Very rare', weight: 4, bananas: 3 },
     { name: 'Legendary', weight: 1, bananas: 5 }
 ];
 
