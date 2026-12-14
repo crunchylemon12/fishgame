@@ -100,6 +100,23 @@
             margin-top: 4px;
             font-size 13px;
         }
+        #kicked {
+            position: absolute;
+            inset: 0;
+            z-index: 2;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.85);
+            color: black;
+            font-size: 18px;
+            text-align: center;
+        }
+        #kicked a {
+            color: black;
+        }
     </style>
 
 </head>
@@ -113,6 +130,10 @@
         <div id="my-label" class="name-label"></div>
         <div id="account"><a href="/login">Log in with Discord</a></div>
         <div id="bananas">bananas: 0</div>
+        <div id="kicked">
+            You're playing on another device.
+            <a href="/">Play here instead</a>
+        </div>
     </div>
 
 
@@ -271,6 +292,15 @@
             } else if (data.type === 'caught') {
                 msg.textContent = 'You caught: ' + data.fish + ' (+' + data.earned + ' bananas)';
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
+            } else if (data.type === 'kicked') {
+                // someone joined on another device
+                myId = null;
+                if (active) {
+                    active = false;
+                    clearInterval(loop);
+                    popup.close();
+                }
+                document.getElementById('kicked').style.display = 'flex';
             } else if (data.type === 'cast' && others[data.id]) {
                 const o = others[data.id];
                 o.bobber.style.left = data.x + 'px';
