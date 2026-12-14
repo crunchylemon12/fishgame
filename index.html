@@ -75,7 +75,7 @@
         <line id="cast-line" stroke="black" stroke-width="2" />
         </svg>
         <div id="bobber"></div>
-        <img id="player" src="player.png" alt="Player">
+        <img id="player" src="player.png" alt="Player" style="display: none">
     </div>
 
 
@@ -114,8 +114,8 @@
             {name: 'Legendary', weight: 1}
         ]
 
-        function spawnPlayer() {
-            const spot = shorePoints[Math.floor(Math.random() * shorePoints.length)];
+        function spawnPlayer(spotIndex) {
+            const spot = shorePoints[spotIndex];
             const px = spot.x * game.clientWidth;
             const py = spot.y * game.clientHeight;
             
@@ -123,11 +123,11 @@
             player.style.top = (py - 85) + 'px';
 
             rodTip = { x: px + 85, y: py - 65 };
-            mySpot = { x: px, y: py};
+            player.style.display = 'block';
         }
 
         function cast(e) {
-            if (active) return;
+            if (active || myId === null) return;
 
             const rect = game.getBoundingClientRect();
             const clickX = e.clientX - rect.left;
@@ -220,7 +220,7 @@
             }, 1000);
         }
 
-        let mySpot = null, myId = null;
+        let myId = null;
         const others = {};
 
         const socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
@@ -229,19 +229,19 @@
             if (socket.readyState === 1) socket.send(JSON.stringify(data));
         }
 
-        socket.onopen = () => send({ type: 'spawn', x: mySpot.x, y: mySpot.y });
+        socket.onopen = () => send({ type: 'join'});
 
         socket.onmessage = e => {
             const data = JSON.parse(e.data);
             if (data.type === 'init') {
                 myId = data.id;
-
+                
+                spawnPlayer(data.spot);
                 // draws everyone who is already online
-                for (const id in data.players) {
-                    if (Number(id) !== myId) addOther(id, data.players[id].x, data.players[id].y);
-                }
+                for (const id in data.players) addOther(id, data.players[id].spot);
+                
             } else if (data.type === 'spawn') {
-                addOther(data.id, data.x, data.y);
+                addOther(data.id, data.spot);
             } else if (data.type === 'cast' && others[data.id]) {
                 const o = others[data.id];
                 o.bobber.style.left = data.x + 'px';
@@ -264,7 +264,9 @@
             }
         };
 
-        function addOther(id, px, py) {
+        function addOther(id, spotIndex) {
+            const px = shorePoints[spotIndex].x * game.clientWidth;
+            const py = shorePoints[spotIndex].y * game.clientHeight;
             const img = document.createElement('img');
             img.src = 'player.png';
             img.className = 'other-player';
@@ -289,7 +291,6 @@
             others[id] = { img, bobber: b, line: l, tip };
         }
 
-        spawnPlayer(); // should be last line
     </script>
 </body>
 </html>
