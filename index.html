@@ -319,7 +319,13 @@
         }
 
         function showAccount(name) {
-            if (name) document.getElementById('account').textContent = 'Hello, ' + name;
+            if (!name) return;
+            const account = document.getElementById('account');
+            account.textContent = 'hello ' + name + ' ';
+            const logout = document.createElement('a');
+            logout.href = '/logout';
+            logout.textContent = '(Log out)';
+            account.appendChild(logout);
         }
 
     </script>
