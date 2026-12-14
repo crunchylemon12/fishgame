@@ -172,13 +172,17 @@ wss.on('connection', (ws, req) => {
             if (players[id]) return;
             if (user) bananas = user.bananas;
             const spot = pickSpot();
+            // Claude: The name shown above this player's head: their Discord name, or "Guest" plus their id.
+            const label = user ? user.name : 'Guest ' + id;
             ws.send(JSON.stringify({
                 type: 'init', id, spot, players,
                 name: user ? user.name : null,
+                label,
                 bananas
             }));
-            players[id] = { spot };
-            broadcast({ type: 'spawn', id, spot }, ws);
+            // Claude: The label is stored with the spot, so players who join later get everyone's names in their init message.
+            players[id] = { spot, label };
+            broadcast({ type: 'spawn', id, spot, label }, ws);
             return;
         }
 

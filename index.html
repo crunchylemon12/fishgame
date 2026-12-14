@@ -11,7 +11,7 @@
             align-items: center;
             height: 100vh;
             background: #222;
-            font-family: sans-serif;
+            font-family: 'Comic Sans MS', 'Comic Sans', cursive;
         }
         #game {
             position: relative;
@@ -70,10 +70,7 @@
             position: absolute;
             top: 10px;
             z-index: 1;
-            padding: 6px 10px;
-            background: rgba(0,0,0,0.5);
-            color: white;
-            border-radius: 6px;
+            color: black;
             font-size: 16px;
         }
         #account {
@@ -83,7 +80,16 @@
             right: 10px;
         }
         #account a {
-            color: white;
+            color: black;
+        }
+        .name-label {
+            position: absolute;
+            z-index: 1;
+            transform: translate(-50%, -100%);
+            color: black;
+            font-size: 14px;
+            white-space: nowrap;
+            pointer-events: none;
         }
     </style>
 
@@ -95,6 +101,7 @@
         </svg>
         <div id="bobber"></div>
         <img id="player" src="player.png" alt="Player" style="display: none">
+        <div id="my-label" class="name-label"></div>
         <div id="account"><a href="/login">Log in with Discord</a></div>
         <div id="bananas">bananas: 0</div>
     </div>
@@ -139,6 +146,9 @@
 
             rodTip = { x: px + 85, y: py - 65 };
             player.style.display = 'block';
+            const myLabel = document.getElementById('my-label');
+            myLabel.style.left = px + 'px';
+            myLabel.style.top = (py - 85) + 'px';
         }
 
         function cast(e) {
@@ -241,13 +251,14 @@
                 myId = data.id;
                 
                 spawnPlayer(data.spot);
+                document.getElementById('my-label').textContent = data.label;
                 showAccount(data.name);
                 bananaDisplay.textContent = 'bananas ' + data.bananas;
                 // draws everyone who is already online
-                for (const id in data.players) addOther(id, data.players[id].spot);
+                for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label);
                 
             } else if (data.type === 'spawn') {
-                addOther(data.id, data.spot);
+                addOther(data.id, data.spot, data.label);
             } else if (data.type === 'caught') {
                 msg.textContent = 'You caught: ' + data.fish + ' (+' + data.earned + ' bananas)';
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
@@ -269,11 +280,12 @@
                 o.img.remove();
                 o.bobber.remove();
                 o.line.remove;
+                o.nameTag.remove();
                 delete others[data.id];
             }
         };
 
-        function addOther(id, spotIndex) {
+        function addOther(id, spotIndex, label) {
             const px = shorePoints[spotIndex].x * game.clientWidth;
             const py = shorePoints[spotIndex].y * game.clientHeight;
             const img = document.createElement('img');
@@ -296,8 +308,14 @@
             l.setAttribute('x2', tip.x);
             l.setAttribute('y2', tip.y);
             document.getElementById('line-svg').appendChild(l);
-
-            others[id] = { img, bobber: b, line: l, tip };
+            
+            const nameTag = document.createElement('div');
+            nameTag.className = 'name-label';
+            nameTag.textContent = label;
+            nameTag.style.left = px + 'px';
+            nameTag.style.top = (py - 85) + 'px';
+            game.appendChild(nameTag);
+            others[id] = { img, bobber: b, line: l, tip, nameTag};
         }
 
         function showAccount(name) {
