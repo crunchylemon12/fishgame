@@ -3,6 +3,10 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- load comic neue -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
     <style>
         body {
             margin: 0;
@@ -11,7 +15,7 @@
             align-items: center;
             height: 100vh;
             background: #222;
-            font-family: 'Comic Sans MS', 'Comic Sans', cursive;
+            font-family: 'Comic Sans MS', 'Comic Sans', 'Comic Neue', sans-serif;
         }
         #game {
             position: relative;
@@ -90,6 +94,11 @@
             font-size: 14px;
             white-space: nowrap;
             pointer-events: none;
+        }
+        .login-error {
+            max-width: 300px;
+            margin-top: 4px;
+            font-size 13px;
         }
     </style>
 
@@ -328,6 +337,24 @@
             account.appendChild(logout);
         }
 
+    // login error handling
+    const LOGIN_ERRORS = {
+      rate_limited: "Discord is getting too many requests to log in from the servers. Try again in a few minutes?",
+      cancelled: 'Login cancelled.',
+      expired: 'That login took too long. Please try again.',
+      discord: 'Discord login failed. Please try again.',
+      server: 'Something went wrong on the server. Please try again.'
+    };
+    function showLoginError() {
+        const reason = new URLSearchParams(location.search).get('login_error');
+        if (!reason) return;
+        history.replaceState(null, '', location.pathname);
+        const box = document.createElement('div');
+        box.className = 'login-error';
+        box.textContent = LOGIN_ERRORS[reason] || LOGIN_ERRORS.discord;
+        document.getElementById('account').appendChild(box);
+    }
+    showLoginError();
     </script>
 </body>
 </html>
