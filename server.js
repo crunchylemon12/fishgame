@@ -16,8 +16,8 @@ const usersDb = db.collection('users');
 const sessionsDb = db.collection('sessions');
 const loginsDb = db.collection('logins');
 
-// Claude: How long a login lasts: x days, in seconds (last number is days).
-const SESSION_SECONDS = 60 * 60 * 24 * 182; // <--- x = 182
+// Claude: How long a login lasts: about 6 months (182 days), in seconds.
+const SESSION_SECONDS = 60 * 60 * 24 * 182;
 // Claude: How long someone has to finish logging in with Discord: 10 minutes, in seconds.
 const LOGIN_SECONDS = 60 * 10;
 
@@ -244,6 +244,21 @@ const SPOT_COUNT = 6;
 const players = {};
 let nextId = 1;
 
+// Claude: Which connection each logged-in Discord account is playing on: Discord id -> { ws, id }.
+// Claude: Only one connection per account is allowed, so a new one replaces the old one.
+const onlineUsers = new Map();
+
+// Claude: Disconnects an older connection of the same account. Their login is kept, so they can reconnect without Discord.
+function kickConnection(old) {
+    // Claude: Removes them from the beach right away, so their spot is free for the new connection.
+    if (players[old.id]) {
+        delete players[old.id];
+        broadcast({ type: 'leave', id: old.id });
+    }
+    if (old.ws.readyState === 1) old.ws.send(JSON.stringify({ type: 'kicked' }));
+    old.ws.close(4000, 'Playing on another device');
+}
+
 // Claude: Picks a random spot nobody is standing on. If every spot is taken, any spot is allowed.
 function pickSpot() {
     const taken = Object.values(players).map(p => p.spot);
@@ -271,7 +286,13 @@ wss.on('connection', (ws, req) => {
 
         if (data.type === 'join') {
             if (players[id]) return;
-            if (user) bananas = user.bananas;
+            if (user) {
+                bananas = user.bananas;
+                // Claude: Same Discord account already playing somewhere else: disconnect that one.
+                const old = onlineUsers.get(user._id);
+                if (old && old.ws !== ws) kickConnection(old);
+                onlineUsers.set(user._id, { ws, id });
+            }
             const spot = pickSpot();
             // Claude: The name shown above this player's head: their Discord name, or "Guest" plus their id.
             const label = user ? user.name : 'Guest ' + id;
@@ -315,9 +336,15 @@ wss.on('connection', (ws, req) => {
         broadcast({ ...data, id }, ws);
     });
 
-    ws.on('close', () => {
-        delete players[id];
-        broadcast({ type: 'leave', id });
+    ws.on('close', async () => {
+        // Claude: A kicked connection was already removed from the beach, so it isn't announced twice.
+        if (players[id]) {
+            delete players[id];
+            broadcast({ type: 'leave', id });
+        }
+        // Claude: Forgets this account's connection, unless a newer connection has already replaced it.
+        const user = await userReady;
+        if (user && onlineUsers.get(user._id)?.ws === ws) onlineUsers.delete(user._id);
     });
 });
 
@@ -327,6 +354,7 @@ function broadcast(data, except) {
         if (client !== except && client.readyState === 1) client.send(text);
     }
 }
+
 // Claude: Makes MongoDB delete records automatically once they are `seconds` old.
 // Claude: If the rule already exists with a different time (like the old 30 days), MongoDB refuses to change it,
 // Claude: so the old rule is removed and the new one is created.
@@ -340,8 +368,8 @@ async function ensureExpiryRule(collection, seconds) {
 }
 
 const PORT = process.env.PORT || 3000;
-// Claude: Connects to MongoDB before starting. The indexes make MongoDB delete old sessions after 30 days
-// Claude: and unfinished logins after 10 minutes, automatically.
+// Claude: Connects to MongoDB before starting. The expiry rules delete old sessions after SESSION_SECONDS
+// Claude: and unfinished logins after LOGIN_SECONDS, automatically.
 mongo.connect().then(async () => {
     await ensureExpiryRule(sessionsDb, SESSION_SECONDS);
     await ensureExpiryRule(loginsDb, LOGIN_SECONDS);
