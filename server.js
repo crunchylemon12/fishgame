@@ -9,25 +9,28 @@ const { MongoClient } = require('mongodb');
 const { DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI, MONGODB_URI } = process.env;
 
 // Claude: users holds { _id: Discord id, name, bananas }. sessions holds { _id: login token, userId, createdAt }.
+// Claude: logins holds logins in progress: { _id: state sent to Discord, loginKey, userId (once Discord says who it is), createdAt }.
 const mongo = new MongoClient(MONGODB_URI);
 const db = mongo.db('fishing');
 const usersDb = db.collection('users');
 const sessionsDb = db.collection('sessions');
+const loginsDb = db.collection('logins');
 
 // Claude: How long a login lasts: 30 days, in seconds.
 const SESSION_SECONDS = 60 * 60 * 24 * 30;
+// Claude: How long someone has to finish logging in with Discord: 10 minutes, in seconds.
+const LOGIN_SECONDS = 60 * 10;
 
 const app = express();
-app.use(express.static(__dirname));
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server });
 
-// Claude: Fish rarities. Moved here from index.html so players can't change their own odds or rewards.
+// Claude: Fish rarities. Kept on the server so players can't change their own odds or rewards.
 const rarities = [
-    { name: 'Common', weight: 60, bananas: 0 },
-    { name: 'Uncommon', weight: 25, bananas: 1 },
-    { name: 'Rare', weight: 10, bananas: 1 },
-    { name: 'Very rare', weight: 4, bananas: 2 },
+    { name: 'Common', weight: 60, bananas: 1 },
+    { name: 'Uncommon', weight: 25, bananas: 2 },
+    { name: 'Rare', weight: 10, bananas: 3 },
+    { name: 'Very rare', weight: 4, bananas: 4 },
     { name: 'Legendary', weight: 1, bananas: 5 }
 ];
 
@@ -51,6 +54,18 @@ function getCookie(req, name) {
     return null;
 }
 
+// Claude: Makes text safe to put inside HTML, so a Discord name can't add tags to the page.
+function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+}
+
+// Claude: Creates a login session for a Discord user and returns the cookie that holds it.
+async function createSessionCookie(userId) {
+    const token = crypto.randomBytes(32).toString('hex');
+    await sessionsDb.insertOne({ _id: token, userId, createdAt: new Date() });
+    return `session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_SECONDS}`;
+}
+
 // Claude: Finds the logged-in user from their session cookie, or returns null for guests.
 async function getUser(req) {
     const token = getCookie(req, 'session');
@@ -60,27 +75,69 @@ async function getUser(req) {
     return usersDb.findOne({ _id: session.userId });
 }
 
-// Claude: Step 1 of login: sends the player to Discord.
-// Claude: "state" is a random value checked when they come back, so other sites can't fake a login.
-app.get('/login', (req, res) => {
-    const state = crypto.randomBytes(16).toString('hex');
-    res.setHeader('Set-Cookie', `oauth_state=${state}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600`);
-    const params = new URLSearchParams({
-        client_id: DISCORD_CLIENT_ID,
-        redirect_uri: DISCORD_REDIRECT_URI,
-        response_type: 'code',
-        // Claude: "identify" only asks for their id and name, nothing else.
-        scope: 'identify',
-        state
-    });
-    res.redirect('https://discord.com/oauth2/authorize?' + params);
+// Claude: Finishes a login that Discord completed in a different browser (for example the Discord app's built-in browser on iPhone).
+// Claude: The login_key cookie proves this is the browser that tapped "Log in with Discord", so nobody else can claim the login.
+async function claimFinishedLogin(req, res) {
+    const loginKey = getCookie(req, 'login_key');
+    if (!loginKey) return;
+    // Claude: findOneAndDelete makes sure a finished login can only be claimed once.
+    const finished = await loginsDb.findOneAndDelete({ loginKey, userId: { $ne: null } });
+    if (!finished) return;
+    res.append('Set-Cookie', await createSessionCookie(finished.userId));
+    res.append('Set-Cookie', 'login_key=; Path=/; Max-Age=0');
+}
+
+// Claude: Runs before the game page is sent, so a login finished elsewhere is picked up when the game is opened or refreshed.
+app.use(async (req, res, next) => {
+    if (req.method === 'GET' && (req.path === '/' || req.path === '/index.html')) {
+        try {
+            await claimFinishedLogin(req, res);
+        } catch (err) {
+            console.error('Claiming login failed:', err);
+        }
+    }
+    next();
+});
+
+app.use(express.static(__dirname));
+
+// Claude: Step 1 of login: remembers this login, then sends the player to Discord.
+// Claude: "state" goes to Discord and comes back, so the server knows which login is finishing.
+// Claude: "loginKey" stays in this browser as a cookie, so only this browser can claim the login later.
+app.get('/login', async (req, res) => {
+    try {
+        const state = crypto.randomBytes(16).toString('hex');
+        const loginKey = crypto.randomBytes(16).toString('hex');
+        await loginsDb.insertOne({ _id: state, loginKey, userId: null, createdAt: new Date() });
+        res.setHeader('Set-Cookie', `login_key=${loginKey}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${LOGIN_SECONDS}`);
+        const params = new URLSearchParams({
+            client_id: DISCORD_CLIENT_ID,
+            redirect_uri: DISCORD_REDIRECT_URI,
+            response_type: 'code',
+            // Claude: "identify" only asks for their id and name, nothing else.
+            scope: 'identify',
+            state
+        });
+        res.redirect('https://discord.com/oauth2/authorize?' + params);
+    } catch (err) {
+        console.error('Starting login failed:', err);
+        res.redirect('/');
+    }
 });
 
 // Claude: Step 2 of login: Discord sends the player back here with a one-time code.
+// Claude: On iPhone this can open in a different browser from the one the player started in.
 app.get('/auth/discord/callback', async (req, res) => {
     try {
         const { code, state } = req.query;
-        if (!code || !state || state !== getCookie(req, 'oauth_state')) return res.redirect('/');
+        if (!code || !state) return res.redirect('/');
+
+        // Claude: The state must match a login started in the last 10 minutes that hasn't been used yet.
+        const pending = await loginsDb.findOne({ _id: String(state) });
+        if (!pending || pending.userId) {
+            console.log('Login failed: unknown, expired or already used state');
+            return res.redirect('/');
+        }
 
         // Claude: Trades the code for an access token. This needs the client secret, so it can only happen on the server.
         const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
@@ -90,18 +147,24 @@ app.get('/auth/discord/callback', async (req, res) => {
                 client_id: DISCORD_CLIENT_ID,
                 client_secret: DISCORD_CLIENT_SECRET,
                 grant_type: 'authorization_code',
-                code,
+                code: String(code),
                 redirect_uri: DISCORD_REDIRECT_URI
             })
         });
-        if (!tokenRes.ok) return res.redirect('/');
+        if (!tokenRes.ok) {
+            console.log('Login failed: Discord rejected the code', tokenRes.status);
+            return res.redirect('/');
+        }
         const tokenData = await tokenRes.json();
 
         // Claude: Uses the token to ask Discord who this is.
         const userRes = await fetch('https://discord.com/api/users/@me', {
             headers: { Authorization: 'Bearer ' + tokenData.access_token }
         });
-        if (!userRes.ok) return res.redirect('/');
+        if (!userRes.ok) {
+            console.log('Login failed: could not get the Discord user', userRes.status);
+            return res.redirect('/');
+        }
         const discordUser = await userRes.json();
 
         // Claude: global_name is their display name. Older accounts may only have username.
@@ -114,14 +177,34 @@ app.get('/auth/discord/callback', async (req, res) => {
             { upsert: true }
         );
 
-        // Claude: Makes a random login token, saves it and gives it to the browser as a cookie.
-        const token = crypto.randomBytes(32).toString('hex');
-        await sessionsDb.insertOne({ _id: token, userId: discordUser.id, createdAt: new Date() });
-        res.setHeader('Set-Cookie', [
-            `session=${token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${SESSION_SECONDS}`,
-            'oauth_state=; Path=/; Max-Age=0'
-        ]);
-        res.redirect('/');
+        // Claude: Same browser that started the login: log them in right here, like before.
+        if (getCookie(req, 'login_key') === pending.loginKey) {
+            await loginsDb.deleteOne({ _id: pending._id });
+            res.setHeader('Set-Cookie', [
+                await createSessionCookie(discordUser.id),
+                'login_key=; Path=/; Max-Age=0'
+            ]);
+            return res.redirect('/');
+        }
+
+        // Claude: Different browser (for example the Discord app's built-in browser): mark the login as finished,
+        // Claude: and tell the player to go back. The game picks it up the next time it loads in their original browser.
+        await loginsDb.updateOne({ _id: pending._id }, { $set: { userId: discordUser.id } });
+        res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logged in</title>
+    <style>
+        body { font-family: 'Comic Sans MS', 'Comic Sans', cursive; text-align: center; padding: 40px 20px; }
+    </style>
+</head>
+<body>
+    <h1>You're logged in, ${escapeHtml(name)}!</h1>
+    <p>Go back to the browser where you tapped "Log in with Discord" and open or refresh the game.</p>
+</body>
+</html>`);
     } catch (err) {
         console.error('Login failed:', err);
         res.redirect('/');
@@ -139,7 +222,7 @@ app.get('/logout', async (req, res) => {
 // Claude: How many spawn spots there are. Keep this the same as the number of entries in shorePoints in index.html.
 const SPOT_COUNT = 6;
 
-// Claude: Everyone currently online, by id: { spot } is the index of the shore point they're standing on.
+// Claude: Everyone currently online, by id: { spot, label } is the shore point they're standing on and their name tag.
 const players = {};
 let nextId = 1;
 
@@ -196,7 +279,7 @@ wss.on('connection', (ws, req) => {
             casting = false;
             const fish = pickWeighted(rarities);
             if (user) {
-                // Claude: $inc adds to the saved total, so two open tabs can't overwrite each other's bananas.
+                // Claude: $inc adds to the saved total, so two open tabs (or the Discord bot) can't overwrite each other's bananas.
                 const updated = await usersDb.findOneAndUpdate(
                     { _id: user._id },
                     { $inc: { bananas: fish.bananas } },
@@ -228,8 +311,10 @@ function broadcast(data, except) {
 }
 
 const PORT = process.env.PORT || 3000;
-// Claude: Connects to MongoDB before starting. The index makes MongoDB delete sessions automatically after 30 days.
+// Claude: Connects to MongoDB before starting. The indexes make MongoDB delete old sessions after 30 days
+// Claude: and unfinished logins after 10 minutes, automatically.
 mongo.connect().then(async () => {
     await sessionsDb.createIndex({ createdAt: 1 }, { expireAfterSeconds: SESSION_SECONDS });
+    await loginsDb.createIndex({ createdAt: 1 }, { expireAfterSeconds: LOGIN_SECONDS });
     server.listen(PORT, () => console.log('Listening on port ' + PORT));
 });
