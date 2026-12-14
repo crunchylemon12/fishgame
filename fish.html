@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: #222;
+            font-family: sans-serif;
+        }
+        #game {
+            position: relative;
+            width: 880px;
+            height: 520px;
+            background: url('beach.png') no-repeat center/cover;
+            overflow: hidden;
+            border: 3px solid #555;
+        }
+        #player, .other-player {
+            position: absolute;
+            width: 160px;
+            pointer-events: none;
+            mix-blend-mode: multiply;
+        }
+        #line-svg {
+            position: absolute; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%;
+            pointer-events: none; 
+        }
+        #bobber, .other-bobber {
+            position: absolute;
+            width: 12px;
+            height: 12px;
+            background: red;
+            border: 2px solid white;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            display: none;
+            pointer-events: none;
+        }
+        #bar { 
+            position: relative;
+            width: 300px;
+            height: 30px;
+            background: #333;
+            margin-bottom: 10px;
+        }
+        #zone { 
+            position: absolute;
+            width: 60px;
+            height: 100%;
+            background: lime;
+        }
+        #line { 
+            position: relative;
+            width: 4px;
+            height: 100%;
+            background: white;
+            left: 0;
+        }       
+    </style>
+
+</head>
+<body>
+    <div id="game" onclick="cast(event)">
+        <svg id="line-svg">
+        <line id="cast-line" stroke="black" stroke-width="2" />
+        </svg>
+        <div id="bobber"></div>
+        <img id="player" src="player.png" alt="Player">
+    </div>
+
+
+    <dialog id="popup" onclick="stop()">
+        <div id="bar">
+            <div id="zone">
+            </div>
+            <div id="line">
+            </div>
+        </div>
+        <p id="msg">Click anywhere to catch!</p>
+    </dialog>
+
+    <script>
+        const game = document.getElementById('game');
+        const player = document.getElementById('player');
+        const bobber = document.getElementById('bobber');
+        const castLine = document.getElementById('cast-line');
+
+        const shorePoints = [
+            { x: 0.05, y: 0.63 },
+            { x: 0.25, y: 0.56 },
+            { x: 0.45, y: 0.52 }, 
+            { x: 0.60, y: 0.46 },
+            { x: 0.78, y: 0.52 },
+            { x: 0.92, y: 0.60 }
+        ]
+
+        let rodTip = { x: 0, y: 0 };
+
+        const weightedItems = [
+            {name: 'Common', weight: 60},
+            {name: 'Uncommon', weight: 25},
+            {name: 'Rare', weight: 10},
+            {name: 'Very rare', weight: 4},
+            {name: 'Legendary', weight: 1}
+        ]
+
+        function spawnPlayer() {
+            const spot = shorePoints[Math.floor(Math.random() * shorePoints.length)];
+            const px = spot.x * game.clientWidth;
+            const py = spot.y * game.clientHeight;
+            
+            player.style.left = (px - 40) + 'px';
+            player.style.top = (py - 85) + 'px';
+
+            rodTip = { x: px + 85, y: py - 65 };
+            mySpot = { x: px, y: py};
+        }
+
+        function cast(e) {
+            if (active) return;
+
+            const rect = game.getBoundingClientRect();
+            const clickX = e.clientX - rect.left;
+            const clickY = e.clientY - rect.top;
+
+            // checking if click is in ocean (below shoreline curve)
+            const normX = clickX / game.clientWidth;
+            const shoreY = getShoreY(normX) * game.clientHeight;
+
+            if (clickY > shoreY + 15) {
+                e.stopPropagation();
+
+                // showing bobber and line
+                bobber.style.left = clickX + 'px';
+                bobber.style.top = clickY + 'px';
+                bobber.style.display = 'block';
+
+                castLine.setAttribute('x1', rodTip.x);
+                castLine.setAttribute('y1', rodTip.y);
+                castLine.setAttribute('x2', clickX);
+                castLine.setAttribute('y2', clickY);
+
+                // start timing game
+                start()
+                send({ type: 'cast', x: clickX, y: clickY});
+            }
+        }
+
+        // helper for approximating curved shoreline
+        function getShoreY(normX) {
+            for (let i = 0; i < shorePoints.length - 1; i++) {
+                const p1 = shorePoints[i], p2 = shorePoints[i + 1];
+                if (normX >= p1.x && normX <= p2.x) {
+                    const t = (normX - p1.x) / (p2.x - p1.x);
+                    return p1.y + t * (p2.y - p1.y); 
+                }
+            }
+            return 0.55;
+        }
+
+
+        // for picking which fish was caught
+        function pickWeighted(items) {
+            // adds up all weights
+            const totalWeight = items.reduce((sum, item) => sum + item.weight, 0);
+
+            // pick a random number between 0 and totalweight
+            let random = Math.random() * totalWeight;
+
+            // subtract weights until random drops below 0
+            for (const item of items) {
+                if (random < item.weight) {
+                    return item.name;
+                }
+                random -= item.weight;
+            }
+        }
+        let pos = 0, zoneStart = 0, loop, active = false;
+
+        function start() {
+            pos = 0;
+            active = true;
+            zoneStart = Math.floor(Math.random() * 200) + 40;
+            zone.style.left = zoneStart + 'px';
+            msg.textContent = 'Click anywhere to catch!';
+            popup.showModal();
+
+            loop = setInterval(() => {
+                pos += 4;
+                line.style.left = pos + 'px';
+                if (pos >= 296) end(false);
+            }, 16);
+        }
+
+        function stop() {
+            if (!active) return;
+            end(pos >= zoneStart && pos <= zoneStart + 60);
+        }
+
+        function end(win) {
+            active = false;
+            clearInterval(loop);
+            msg.textContent = win ? 'You caught: ' + pickWeighted(weightedItems) : 'The fish got away!';
+            setTimeout(() => {
+                popup.close();
+                bobber.style.display = 'none';
+                castLine.setAttribute('x2', rodTip.x);
+                castLine.setAttribute('y2', rodTip.y);
+                send({ type: 'reel' });
+            }, 1000);
+        }
+
+        let mySpot = null, myId = null;
+        const others = {};
+
+        const socket = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+
+        function send(data) {
+            if (socket.readyState === 1) socket.send(JSON.stringify(data));
+        }
+
+        socket.onopen = () => send({ type: 'spawn', x: mySpot.x, y: mySpot.y });
+
+        socket.onmessage = e => {
+            const data = JSON.parse(e.data);
+            if (data.type === 'init') {
+                myId = data.id;
+
+                // draws everyone who is already online
+                for (const id in data.players) {
+                    if (Number(id) !== myId) addOther(id, data.players[id].x, data.players[id].y);
+                }
+            } else if (data.type === 'spawn') {
+                addOther(data.id, data.x, data.y);
+            } else if (data.type === 'cast' && others[data.id]) {
+                const o = others[data.id];
+                o.bobber.style.left = data.x + 'px';
+                o.bobber.style.top = data.y + 'px';
+                o.bobber.style.display = 'block';
+                o.line.setAttribute('x2', data.x);
+                o.line.setAttribute('y2', data.y);
+            } else if (data.type === 'reel' && others[data.id]) {
+                const o = others[data.id];
+                o.bobber.style.display = 'none';
+                o.line.setAttribute('x2', o.tip.x);
+                o.line.setAttribute('y2', o.tip.y);
+            } else if (data.type === 'leave' && others[data.id]) {
+                // remove player who goes offline
+                const o = others[data.id];
+                o.img.remove();
+                o.bobber.remove();
+                o.line.remove;
+                delete others[data.id];
+            }
+        };
+
+        function addOther(id, px, py) {
+            const img = document.createElement('img');
+            img.src = 'player.png';
+            img.className = 'other-player';
+            img.style.left = (px - 40) + 'px';
+            img.style.top = (py - 85) + 'px';
+            game.appendChild(img);
+
+            const b = document.createElement('div');
+            b.className = 'other-bobber';
+            game.appendChild(b);
+
+            const tip = { x: px + 32, y: py - 78}; // adjust for player skin
+            const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            l.setAttribute('stroke', 'black');
+            l.setAttribute('stroke-width', '2');
+            l.setAttribute('x1', tip.x);
+            l.setAttribute('y1', tip.y);
+            l.setAttribute('x2', tip.x);
+            l.setAttribute('y2', tip.y);
+            document.getElementById('line-svg').appendChild(l);
+
+            others[id] = { img, bobber: b, line: l, tip };
+        }
+
+        spawnPlayer(); // should be last line
+    </script>
+</body>
+</html>
