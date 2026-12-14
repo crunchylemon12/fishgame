@@ -16,8 +16,8 @@ const usersDb = db.collection('users');
 const sessionsDb = db.collection('sessions');
 const loginsDb = db.collection('logins');
 
-// Claude: How long a login lasts: 30 days, in seconds.
-const SESSION_SECONDS = 60 * 60 * 24 * 30;
+// Claude: How long a login lasts: x days, in seconds (last number is days).
+const SESSION_SECONDS = 60 * 60 * 24 * 182; // <--- x = 182
 // Claude: How long someone has to finish logging in with Discord: 10 minutes, in seconds.
 const LOGIN_SECONDS = 60 * 10;
 
@@ -327,12 +327,23 @@ function broadcast(data, except) {
         if (client !== except && client.readyState === 1) client.send(text);
     }
 }
+// Claude: Makes MongoDB delete records automatically once they are `seconds` old.
+// Claude: If the rule already exists with a different time (like the old 30 days), MongoDB refuses to change it,
+// Claude: so the old rule is removed and the new one is created.
+async function ensureExpiryRule(collection, seconds) {
+    try {
+        await collection.createIndex({ createdAt: 1 }, { expireAfterSeconds: seconds });
+    } catch (err) {
+        await collection.dropIndex('createdAt_1');
+        await collection.createIndex({ createdAt: 1 }, { expireAfterSeconds: seconds });
+    }
+}
 
 const PORT = process.env.PORT || 3000;
 // Claude: Connects to MongoDB before starting. The indexes make MongoDB delete old sessions after 30 days
 // Claude: and unfinished logins after 10 minutes, automatically.
 mongo.connect().then(async () => {
-    await sessionsDb.createIndex({ createdAt: 1 }, { expireAfterSeconds: SESSION_SECONDS });
-    await loginsDb.createIndex({ createdAt: 1 }, { expireAfterSeconds: LOGIN_SECONDS });
+    await ensureExpiryRule(sessionsDb, SESSION_SECONDS);
+    await ensureExpiryRule(loginsDb, LOGIN_SECONDS);
     server.listen(PORT, () => console.log('Listening on port ' + PORT));
 });
