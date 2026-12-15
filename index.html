@@ -16,7 +16,7 @@
             align-items: center;
             height: 100vh;
             background: #222;
-            font-family: 'Comic Sans MS', 'Comic Sans', 'Comic Nueue', sans-serif;
+            font-family: 'Comic Sans MS', 'Comic Sans', 'Comic Neue', sans-serif;
             touch-action: manipulation;
         }
         #game {
@@ -126,15 +126,28 @@
             border: 2px solid black;
             padding: 1em;
         }
+        /* ! above the bobber when fish bites */
+        #bite {
+            position: absolute;
+            z-index: 2;
+            display: none;
+            transform: translate(-50%, -120%);
+            font-size: 40px;
+            font-weight: bold;
+            color: red;
+            pointer-events: none;
+            user-select: none;
+        }
     </style>
 
 </head>
 <body>
-    <div id="game" onclick="cast(event)">
+    <div id="game" onpointerdown="cast(event)">
         <svg id="line-svg">
         <line id="cast-line" stroke="black" stroke-width="2" />
         </svg>
         <div id="bobber"></div>
+        <div id="bite">!</div>
         <img id="player" src="player.png" alt="Player" style="display: none">
         <div id="my-label" class="name-label"></div>
         <div id="top-left">
@@ -181,7 +194,7 @@
             const px = spot.x * game.clientWidth;
             const py = spot.y * game.clientHeight;
             
-            player.style.left = (px - 40) + 'px';
+            player.style.left = (px + 40) + 'px';
             player.style.top = (py - 85) + 'px';
 
             rodTip = { x: px + 85, y: py - 65 };
@@ -192,7 +205,12 @@
         }
 
         function cast(e) {
-            if (active || myId === null) return;
+            if (myId === null || active || popup.open) return;
+            
+            if (missTimer) {
+                hookFish();
+                return;
+            }
 
             const rect = game.getBoundingClientRect();
             const clickX = e.clientX - rect.left;
@@ -201,24 +219,35 @@
             // checking if click is in ocean (below shoreline curve)
             const normX = clickX / game.clientWidth;
             const shoreY = getShoreY(normX) * game.clientHeight;
+            const inWater = clickY > shoreY + 15;
 
-            if (clickY > shoreY + 15) {
-                e.stopPropagation();
-
-                // showing bobber and line
-                bobber.style.left = clickX + 'px';
-                bobber.style.top = clickY + 'px';
-                bobber.style.display = 'block';
-
-                castLine.setAttribute('x1', rodTip.x);
-                castLine.setAttribute('y1', rodTip.y);
-                castLine.setAttribute('x2', clickX);
-                castLine.setAttribute('y2', clickY);
-
-                // start timing game
-                start()
-                send({ type: 'cast', x: clickX, y: clickY});
+            if (fishing) {
+                if (inWater) {
+                    placeBobber(clickX, clickY);
+                    clearTimeout(biteTimer);
+                    waitForBite();
+                } else {
+                    reelIn();
+                }
+                return;
             }
+
+            if (inWater) {
+                placeBobber(clickX, clickY);
+                fishing = true;
+                waitForBite();
+            }
+        }
+
+        function placeBobber(x, y) {
+            bobber.style.left = x + 'px';
+            bobber.style.top = y + 'px';
+            bobber.style.display = 'block';
+            castLine.setAttribute('x1', rodTip.x);
+            castLine.setAttribute('y1', rodTip.y);
+            castLine.setAttribute('x2', x);
+            castLine.setAttribute('y2', y);
+            send({ type: 'cast', x, y});
         }
 
         // helper for approximating curved shoreline
@@ -231,6 +260,57 @@
                 }
             }
             return 0.55;
+        }
+
+       
+        const BITE_MIN_SECONDS = 5;
+        const BITE_MAX_SECONDS = 25;
+        const BITE_WINDOW_SECONDS = 1.5;
+        const biteMark = document.getElementById('bite');
+       
+        let fishing = false, biteTimer = null, missTimer = null;
+
+       
+        function waitForBite() {
+            const wait = BITE_MIN_SECONDS + Math.random() * (BITE_MAX_SECONDS - BITE_MIN_SECONDS);
+            biteTimer = setTimeout(showBite, wait * 1000);
+        }
+
+        
+        function showBite() {
+            biteTimer = null;
+            biteMark.style.left = bobber.style.left;
+            biteMark.style.top = bobber.style.top;
+            biteMark.style.display = 'block';
+            missTimer = setTimeout(missBite, BITE_WINDOW_SECONDS * 1000);
+        }
+
+        
+        function hookFish() {
+            clearTimeout(missTimer);
+            missTimer = null;
+            biteMark.style.display = 'none';
+            start();
+        }
+
+     
+        function missBite() {
+            missTimer = null;
+            biteMark.style.display = 'none';
+            reelIn();
+        }
+
+      
+        function reelIn() {
+            clearTimeout(biteTimer);
+            clearTimeout(missTimer);
+            biteTimer = missTimer = null;
+            biteMark.style.display = 'none';
+            bobber.style.display = 'none';
+            castLine.setAttribute('x2', rodTip.x);
+            castLine.setAttribute('y2', rodTip.y);
+            send({ type: 'reel' });
+            fishing = false;
         }
 
         const LINE_SPEED = 250;
@@ -279,10 +359,7 @@
             }
             setTimeout(() => {
                 popup.close();
-                bobber.style.display = 'none';
-                castLine.setAttribute('x2', rodTip.x);
-                castLine.setAttribute('y2', rodTip.y);
-                send({ type: 'reel' });
+                reelIn();
             }, 1000);
         }
 
@@ -305,7 +382,7 @@
                 spawnPlayer(data.spot);
                 document.getElementById('my-label').textContent = data.label;
                 showAccount(data.name);
-                bananaDisplay.textContent = 'bananas ' + data.bananas;
+                bananaDisplay.textContent = 'bananas: ' + data.bananas;
                 // draws everyone who is already online
                 for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label);
                 
@@ -343,7 +420,7 @@
             const img = document.createElement('img');
             img.src = 'player.png';
             img.className = 'other-player';
-            img.style.left = (px - 40) + 'px';
+            img.style.left = (px + 40) + 'px';
             img.style.top = (py - 85) + 'px';
             game.appendChild(img);
 
@@ -351,7 +428,7 @@
             b.className = 'other-bobber';
             game.appendChild(b);
 
-            const tip = { x: px + 32, y: py - 78}; // adjust for player skin
+            const tip = { x: px + 85, y: py - 65}; // adjust for player skin
             const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
             l.setAttribute('stroke', 'black');
             l.setAttribute('stroke-width', '2');
