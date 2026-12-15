@@ -143,9 +143,7 @@
 </head>
 <body>
     <div id="game" onpointerdown="cast(event)">
-        <svg id="line-svg">
-        <line id="cast-line" stroke="black" stroke-width="2" />
-        </svg>
+        <path id="cast-line" stroke="black" stroke-width="2" fill="none" />
         <div id="bobber"></div>
         <div id="bite">!</div>
         <img id="player" src="player.png" alt="Player" style="display: none">
@@ -194,13 +192,13 @@
             const px = spot.x * game.clientWidth;
             const py = spot.y * game.clientHeight;
             
-            player.style.left = (px + 40) + 'px';
+            player.style.left = (px - 40) + 'px';
             player.style.top = (py - 85) + 'px';
 
             rodTip = { x: px + 85, y: py - 65 };
             player.style.display = 'block';
             const myLabel = document.getElementById('my-label');
-            myLabel.style.left = px + 'px';
+            myLabel.style.left = (px + 40) + 'px';
             myLabel.style.top = (py - 85) + 'px';
         }
 
@@ -238,16 +236,35 @@
                 waitForBite();
             }
         }
+        const CAST_SECONDS = 0.5;
+
+        function curvedPath(x1, y1, x2, y2) {
+            const sag = Math.min(40, Math.hypot(x2 - x1, y2 - y1) * 0.15);
+            const cx = (x1 + x2) / 2;
+            const cy = (y1 + y2) / 2 + sag;
+            return `M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`;
+        }
+        function animateCast(path, bob, tip, x, y) {
+            cancelAnimationFrame(path._anim);
+            const startTime = performance.now();
+            bob.style.display = 'block';
+
+            function frame(now) {
+                const t = Math.min((now - startTime) / (CAST_SECONDS * 1000), 1);
+                const e = 1 - Math.pow(1 - t, 3);
+                const bx = tip.x + (x - tip.x) * e;
+                const by = tip.y + (y - tip.y) * e - Math.sin(Math.PI * e) * 30;
+                bob.style.left = bx + 'px';
+                bob.style.top = by + 'px';
+                path.setAttribute('d', curvedPath(tip.x, tip.y, bx, by));
+                if (t < 1) path._anim = requestAnimationFrame(frame); 
+            }
+            path._anim = requestAnimationFrame(frame);
+        }
 
         function placeBobber(x, y) {
-            bobber.style.left = x + 'px';
-            bobber.style.top = y + 'px';
-            bobber.style.display = 'block';
-            castLine.setAttribute('x1', rodTip.x);
-            castLine.setAttribute('y1', rodTip.y);
-            castLine.setAttribute('x2', x);
-            castLine.setAttribute('y2', y);
-            send({ type: 'cast', x, y});
+            animateCast(castLine, bobber, rodTip, x, y);
+            send({ type: 'cast', x, y });
         }
 
         // helper for approximating curved shoreline
@@ -307,8 +324,8 @@
             biteTimer = missTimer = null;
             biteMark.style.display = 'none';
             bobber.style.display = 'none';
-            castLine.setAttribute('x2', rodTip.x);
-            castLine.setAttribute('y2', rodTip.y);
+            cancelAnimationFrame(castLine._anim);
+            castLine.setAttribute('d', '');
             send({ type: 'reel' });
             fishing = false;
         }
@@ -393,16 +410,12 @@
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
             } else if (data.type === 'cast' && others[data.id]) {
                 const o = others[data.id];
-                o.bobber.style.left = data.x + 'px';
-                o.bobber.style.top = data.y + 'px';
-                o.bobber.style.display = 'block';
-                o.line.setAttribute('x2', data.x);
-                o.line.setAttribute('y2', data.y);
+                animateCast(o.line, o.bobber, o.tip, data.x, data.y);
             } else if (data.type === 'reel' && others[data.id]) {
                 const o = others[data.id];
                 o.bobber.style.display = 'none';
-                o.line.setAttribute('x2', o.tip.x);
-                o.line.setAttribute('y2', o.tip.y);
+                cancelAnimationFrame(o.line._anim);
+                o.line.setAttribute('d', '');
             } else if (data.type === 'leave' && others[data.id]) {
                 // remove player who goes offline
                 const o = others[data.id];
@@ -420,7 +433,7 @@
             const img = document.createElement('img');
             img.src = 'player.png';
             img.className = 'other-player';
-            img.style.left = (px + 40) + 'px';
+            img.style.left = (px - 40) + 'px';
             img.style.top = (py - 85) + 'px';
             game.appendChild(img);
 
@@ -429,19 +442,16 @@
             game.appendChild(b);
 
             const tip = { x: px + 85, y: py - 65}; // adjust for player skin
-            const l = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+            const l = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             l.setAttribute('stroke', 'black');
             l.setAttribute('stroke-width', '2');
-            l.setAttribute('x1', tip.x);
-            l.setAttribute('y1', tip.y);
-            l.setAttribute('x2', tip.x);
-            l.setAttribute('y2', tip.y);
+            l.setAttribute('fill', 'none');
             document.getElementById('line-svg').appendChild(l);
             
             const nameTag = document.createElement('div');
             nameTag.className = 'name-label';
             nameTag.textContent = label;
-            nameTag.style.left = px + 'px';
+            nameTag.style.left = (px + 40) + 'px';
             nameTag.style.top = (py - 85) + 'px';
             game.appendChild(nameTag);
             others[id] = { img, bobber: b, line: l, tip, nameTag};
