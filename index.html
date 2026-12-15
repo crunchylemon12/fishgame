@@ -128,6 +128,7 @@
         }
         /* ! above the bobber when fish bites */
         #bite {
+            font-family: 'Comic Sans MS', 'Comic Sans', 'Comic Neue', sans-serif;
             position: absolute;
             z-index: 2;
             display: none;
@@ -176,6 +177,18 @@
             text-align: center;
         }
         #kicked a { color: black; }
+        /* what another player just caught */
+        .catch-label {
+            position: absolute;
+            z-index: 1;
+            transform: translate(-50%, -200%);
+            font-size: 14px;
+            font-weight: bold;
+            white-space: nowrap;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.5s;            
+        }
     </style>
 
 </head>
@@ -227,6 +240,19 @@
 
         let rodTip = { x: 0, y: 0 };
 
+        function tipsFor(px, py) {
+            const centerX = px + 40;
+            const right = { x: px + 85, y: py - 65 };
+            return { centerX, right, left: { x: 2 * centerX - right.x, y: right.y } };
+        }
+
+        //turns player
+        function aimAt(img, tips, x) {
+            const facingLeft = x < tips.centerX;
+            img.style.transform = facingLeft ? 'scaleX(-1)' : '';
+            return facingLeft ? tips.left : tips.right;
+        }
+        let myTips = null;
 
         function spawnPlayer(spotIndex) {
             const spot = shorePoints[spotIndex];
@@ -236,7 +262,8 @@
             player.style.left = (px - 40) + 'px';
             player.style.top = (py - 85) + 'px';
 
-            rodTip = { x: px + 85, y: py - 65 };
+            myTips = tipsFor(px, py);
+            rodTip = myTips.right;
             player.style.display = 'block';
             const myLabel = document.getElementById('my-label');
             myLabel.style.left = (px + 40) + 'px';
@@ -337,6 +364,7 @@
         function placeBobber(x, y) {
             if (performance.now() - lastCastTime < CAST_SECONDS * 1000) return;
             lastCastTime = performance.now();
+            rodTip = aimAt(player, myTips, x);
             playSound('cast');
             animateCast(castLine, bobber, rodTip, x, y);
             send({ type: 'cast', x, y });
@@ -500,7 +528,15 @@
                 if (fishing && !active && !missTimer) showBite();
             } else if (data.type === 'cast' && others[data.id]) {
                 const o = others[data.id];
-                animateCast(o.line, o.bobber, o.tip, data.x, data.y);
+                const tip = aimAt(o.img, o.tips, data.x);
+                animateCast(o.line, o.bobber, tip, data.x, data.y);
+            } else if (data.type === 'other_catch' && others[data.id]) {
+                const o = others[data.id];
+                o.catchTag.textContent = data.fish;
+                o.catchTag.style.color = RARITY_COLORS[data.fish] || 'black';
+                o.catchTag.style.opacity = 1;
+                clearTimeout(o.catchTimer);
+                o.catchTimer = setTimeout(() => { o.catchTag.style.opacity = 0; }, CATCH_LABEL_SECONDS * 1000);
             } else if (data.type === 'reel' && others[data.id]) {
                 const o = others[data.id];
                 o.bobber.style.display = 'none';
@@ -514,9 +550,19 @@
                 o.bobber.remove();
                 o.line.remove();
                 o.nameTag.remove();
+                o.catchTag.remove();
+                clearTimeout(o.catchTimer);
                 delete others[data.id];
             }
         };
+        const RARITY_COLORS = {
+            'Legendary': 'orange',
+            'Very rare': 'purple',
+            'Rare': 'blue',
+            'Uncommon': 'green',
+            'Common': 'black'
+        };
+        const CATCH_LABEL_SECONDS = 3;
 
         function addOther(id, spotIndex, label) {
             const px = shorePoints[spotIndex].x * game.clientWidth;
@@ -532,7 +578,7 @@
             b.className = 'other-bobber';
             game.appendChild(b);
 
-            const tip = { x: px + 85, y: py - 65}; // adjust for player skin
+            const tips = tipsFor(px, py);
             const l = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             l.setAttribute('stroke', 'black');
             l.setAttribute('stroke-width', '2');
@@ -545,7 +591,12 @@
             nameTag.style.left = (px + 40) + 'px';
             nameTag.style.top = (py - 85) + 'px';
             game.appendChild(nameTag);
-            others[id] = { img, bobber: b, line: l, tip, nameTag};
+            const catchTag = document.createElement('div');
+            catchTag.className = 'catch-label';
+            catchTag.style.left = (px + 40) + 'px';
+            catchTag.style.top = (py - 85) + 'px';
+            game.appendChild(catchTag);
+            others[id] = { img, bobber: b, line: l, tips, nameTag, catchTag, catchTimer: null };
         }
 
         function showAccount(name) {

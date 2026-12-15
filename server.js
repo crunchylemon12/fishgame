@@ -31,8 +31,8 @@ const rarities = [
     { name: 'Common', weight: 60, bananas: 1 },
     { name: 'Uncommon', weight: 25, bananas: 2 },
     { name: 'Rare', weight: 10, bananas: 3 },
-    { name: 'Very rare', weight: 4, bananas: 4 },
-    { name: 'Legendary', weight: 1, bananas: 5 }
+    { name: 'Very rare', weight: 4, bananas: 5 },
+    { name: 'Legendary', weight: 1, bananas: 20 }
 ];
 
 // Claude: Same weighted pick as before, but it returns the whole rarity so the banana value comes with it.
@@ -438,6 +438,8 @@ wss.on('connection', (ws, req) => {
                 bananas += fish.bananas;
             }
             ws.send(JSON.stringify({ type: 'caught', fish: fish.name, earned: fish.bananas, bananas }));
+            // Claude: Tells everyone else what this player caught (only the fish name, nothing about bananas).
+            broadcast({ type: 'other_catch', id, fish: fish.name }, ws);
             // Claude: Catches aren't relayed to other players.
             return;
         }
