@@ -1,9 +1,5 @@
 <!DOCTYPE html>
 <html lang="en">
-<!-- downloading mobile font -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -15,7 +11,7 @@
             align-items: center;
             height: 100vh;
             background: #222;
-            font-family: 'Comic Sans MS', 'Comic Sans', 'Comic Neue', sans-serif;
+            font-family: 'Comic Sans MS', 'Comic Sans', cursive;
             touch-action: manipulation;
         }
         #game {
@@ -102,6 +98,29 @@
             white-space: nowrap;
             pointer-events: none;
         }
+        #popup {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            max-width: none;
+            max-height: none;
+            margin: 0;
+            padding: 0;
+            border: none;
+            background: transparent;
+        }
+        #popup[open] {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        .catch-box {
+            background: white;
+            color: black;
+            border: 2px solid black;
+            padding: 1em;
+        }
     </style>
 
 </head>
@@ -122,13 +141,15 @@
 
 
     <dialog id="popup" onpointerdown="stop()">
-        <div id="bar">
-            <div id="zone">
+        <div class="catch-box">
+            <div id="bar">
+                <div id="zone">
+                </div>
+                <div id="line">
+                </div>
             </div>
-            <div id="line">
-            </div>
+            <p id="msg">Click anywhere to catch!</p>
         </div>
-        <p id="msg">Click anywhere to catch!</p>
     </dialog>
 
     <script>
