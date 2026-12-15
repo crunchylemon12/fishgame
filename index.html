@@ -31,7 +31,6 @@
             position: absolute;
             width: 160px;
             pointer-events: none;
-            mix-blend-mode: multiply;
         }
         #line-svg {
             position: absolute; 
@@ -238,6 +237,15 @@
             { x: 0.92, y: 0.60 }
         ]
 
+        const SPAWN_COUNT = 12;
+        const SPAWN_FIRST_X = 0.05, SPAWN_LAST_X = 0.92;   // leftmost and rightmost spot, as fractions of the width
+     
+        const SPAWN_STAGGER = 0.06;
+        const spawnPoints = Array.from({ length: SPAWN_COUNT }, (_, i) => {
+            const x = SPAWN_FIRST_X + (SPAWN_LAST_X - SPAWN_FIRST_X) * i / (SPAWN_COUNT - 1);
+            return { x, y: getShoreY(x) - (i % 2 ? SPAWN_STAGGER : 0) };
+        });
+
         let rodTip = { x: 0, y: 0 };
 
         function tipsFor(px, py) {
@@ -255,7 +263,7 @@
         let myTips = null;
 
         function spawnPlayer(spotIndex) {
-            const spot = shorePoints[spotIndex];
+            const spot = spawnPoints[spotIndex];
             const px = spot.x * game.clientWidth;
             const py = spot.y * game.clientHeight;
             
@@ -565,8 +573,8 @@
         const CATCH_LABEL_SECONDS = 3;
 
         function addOther(id, spotIndex, label) {
-            const px = shorePoints[spotIndex].x * game.clientWidth;
-            const py = shorePoints[spotIndex].y * game.clientHeight;
+            const px = spawnPoints[spotIndex].x * game.clientWidth;
+            const py = spawnPoints[spotIndex].y * game.clientHeight;
             const img = document.createElement('img');
             img.src = 'player.png';
             img.className = 'other-player';

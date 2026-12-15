@@ -246,7 +246,7 @@ app.get('/logout', async (req, res) => {
 });
 
 // Claude: How many spawn spots there are. Keep this the same as the number of entries in shorePoints in index.html.
-const SPOT_COUNT = 6;
+const SPOT_COUNT = 12;
 
 // Claude: Limits against spam and cheating.
 const MAX_MESSAGES_PER_SECOND = 20;   // more than this from one player is ignored
