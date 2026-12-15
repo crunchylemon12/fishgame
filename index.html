@@ -138,12 +138,37 @@
             pointer-events: none;
             user-select: none;
         }
+
+        /* bobber animation */
+        #bobber.bobbing, .other-bobber.bobbing {
+            animation: bob 1s infinite;
+        }
+        @keyframes bob {
+            /* first half second, normal */
+            0%, 49.9% {
+                transform: translate(-50%, -50%);
+                clip-path: inset(0);
+            }
+            /* second half, dunked */
+            50%, 99.9% {
+                transform: translate(-50%, -50%) translateY(3px);
+                clip-path: inset(0 0 50% 0);
+            }
+        }
+        /* if fish bites */
+        #bobber.biting, .other-bobber.biting {
+            animation: none;
+            transform: translate(-50%, -50%) translateY(6px);
+            clip-path: inset(0 0 75% 0);
+        }
     </style>
 
 </head>
 <body>
     <div id="game" onpointerdown="cast(event)">
-        <path id="cast-line" stroke="black" stroke-width="2" fill="none" />
+        <svg id="line-svg">
+            <path id="cast-line" stroke="black" stroke-width="2" fill="none" />
+        </svg>
         <div id="bobber"></div>
         <div id="bite">!</div>
         <img id="player" src="player.png" alt="Player" style="display: none">
@@ -248,6 +273,7 @@
             cancelAnimationFrame(path._anim);
             const startTime = performance.now();
             bob.style.display = 'block';
+            bob.classList.remove('bobbing', 'biting');
 
             function frame(now) {
                 const t = Math.min((now - startTime) / (CAST_SECONDS * 1000), 1);
@@ -257,7 +283,8 @@
                 bob.style.left = bx + 'px';
                 bob.style.top = by + 'px';
                 path.setAttribute('d', curvedPath(tip.x, tip.y, bx, by));
-                if (t < 1) path._anim = requestAnimationFrame(frame); 
+                if (t < 1) path._anim = requestAnimationFrame(frame);
+                else bob.classList.add('bobbing');
             }
             path._anim = requestAnimationFrame(frame);
         }
@@ -295,6 +322,8 @@
 
         
         function showBite() {
+            bobber.classList.remove('bobbing');
+            bobber.classList.add('biting');
             biteTimer = null;
             biteMark.style.left = bobber.style.left;
             biteMark.style.top = bobber.style.top;
@@ -324,6 +353,7 @@
             biteTimer = missTimer = null;
             biteMark.style.display = 'none';
             bobber.style.display = 'none';
+            bobber.classList.remove('bobbing', 'biting');
             cancelAnimationFrame(castLine._anim);
             castLine.setAttribute('d', '');
             send({ type: 'reel' });
@@ -414,6 +444,7 @@
             } else if (data.type === 'reel' && others[data.id]) {
                 const o = others[data.id];
                 o.bobber.style.display = 'none';
+                o.bobber.classList.remove('bobbing', 'biting');
                 cancelAnimationFrame(o.line._anim);
                 o.line.setAttribute('d', '');
             } else if (data.type === 'leave' && others[data.id]) {
