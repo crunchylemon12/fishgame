@@ -289,7 +289,38 @@
             path._anim = requestAnimationFrame(frame);
         }
 
+        // sound handling
+        const SOUND_VOLUME = 0.6;
+        const SOUND_FILES = { cast: 'cast.mp3', bite: 'bite.mp3' };
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const soundBuffers = {};
+
+        // downloads and prepares each sound
+        for (const [name, file] of Object.entries(SOUND_FILES)) {
+            fetch(file)
+                .then(res => res.arrayBuffer())
+                .then(data => audioCtx.decodeAudioData(data))
+                .then(buffer => { soundBuffers[name] = buffer; })
+                .catch(err => console.log('Could not load sound', file, err));
+        }
+
+        // plays loaded sound
+        function playSound(name) {
+            // Note: Phones only allow sound after a tap. 
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const buffer = soundBuffers[name];
+            if (!buffer) return;   // still loading, or the file is missing
+            const source = audioCtx.createBufferSource();
+            source.buffer = buffer;
+            const gain = audioCtx.createGain();
+            gain.gain.value = SOUND_VOLUME;
+            source.connect(gain).connect(audioCtx.destination);
+            source.start();
+        }
+
         function placeBobber(x, y) {
+            playSound('cast');
             animateCast(castLine, bobber, rodTip, x, y);
             send({ type: 'cast', x, y });
         }
@@ -329,6 +360,7 @@
             biteMark.style.top = bobber.style.top;
             biteMark.style.display = 'block';
             missTimer = setTimeout(missBite, BITE_WINDOW_SECONDS * 1000);
+            playSound('bite');
         }
 
         
