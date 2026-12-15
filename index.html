@@ -161,6 +161,21 @@
             transform: translate(-50%, -50%) translateY(6px);
             clip-path: inset(0 0 75% 0);
         }
+        #kicked {
+            position: absolute;
+            inset: 0;
+            z-index: 3;
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+            background: rgba(255, 255, 255, 0.85);
+            color: black;
+            font-size: 18px;
+            text-align: center;
+        }
+        #kicked a { color: black; }
     </style>
 
 </head>
@@ -178,6 +193,7 @@
             <div id="clock"></div>
         </div>
         <div id="bananas">bananas: 0</div>
+        <div id="kicked">You're playing on another device.<a href="/">Play here instead</a></div>
     </div>
 
 
@@ -247,8 +263,7 @@
             if (fishing) {
                 if (inWater) {
                     placeBobber(clickX, clickY);
-                    clearTimeout(biteTimer);
-                    waitForBite();
+
                 } else {
                     reelIn();
                 }
@@ -258,7 +273,6 @@
             if (inWater) {
                 placeBobber(clickX, clickY);
                 fishing = true;
-                waitForBite();
             }
         }
         const CAST_SECONDS = 0.5;
@@ -318,8 +332,11 @@
             source.connect(gain).connect(audioCtx.destination);
             source.start();
         }
+        let lastCastTime = 0;
 
         function placeBobber(x, y) {
+            if (performance.now() - lastCastTime < CAST_SECONDS * 1000) return;
+            lastCastTime = performance.now();
             playSound('cast');
             animateCast(castLine, bobber, rodTip, x, y);
             send({ type: 'cast', x, y });
@@ -338,18 +355,10 @@
         }
 
        
-        const BITE_MIN_SECONDS = 5;
-        const BITE_MAX_SECONDS = 25;
         const BITE_WINDOW_SECONDS = 1.5;
         const biteMark = document.getElementById('bite');
        
         let fishing = false, biteTimer = null, missTimer = null;
-
-       
-        function waitForBite() {
-            const wait = BITE_MIN_SECONDS + Math.random() * (BITE_MAX_SECONDS - BITE_MIN_SECONDS);
-            biteTimer = setTimeout(showBite, wait * 1000);
-        }
 
         
         function showBite() {
@@ -452,6 +461,14 @@
         }
 
         socket.onopen = () => send({ type: 'join'});
+        socket.onclose = e => {
+            if (e.code === 4000) return;
+            const box = document.getElementById('kicked');
+            box.textContent = e.code === 1008
+                ? 'Too many players are connected from your network. Close a tab and try again.'
+                : 'Disconnected from the game. Refresh the page to keep fishing.';
+            box.style.display = 'flex';
+        };
 
         socket.onmessage = e => {
             const data = JSON.parse(e.data);
@@ -470,6 +487,17 @@
             } else if (data.type === 'caught') {
                 msg.textContent = 'You caught: ' + data.fish + ' (+' + data.earned + ' bananas)';
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
+            } else if (data.type === 'kicked') {
+                myId = null;
+                if (active) {
+                    active = false;
+                    cancelAnimationFrame(loop);
+                    popup.close();
+                }
+                reelIn();
+                document.getElementById('kicked').style.display = 'flex';
+            } else if (data.type === 'bite') {
+                if (fishing && !active && !missTimer) showBite();
             } else if (data.type === 'cast' && others[data.id]) {
                 const o = others[data.id];
                 animateCast(o.line, o.bobber, o.tip, data.x, data.y);
@@ -521,7 +549,13 @@
         }
 
         function showAccount(name) {
-            if (name) document.getElementById('account').textContent = 'Hello, ' + name;
+            if (!name) return;
+            const account = document.getElementById('account');
+            account.textContent = 'Hello, ' + name + ' ';
+            const logout = document.createElement('a');
+            logout.href = '/logout';
+            logout.textContent = '(Log out)';
+            account.appendChild(logout);
         }
 
         // time related stuff
@@ -584,6 +618,26 @@
         updateSky();
         // Claude: Checks every 10 seconds, so the clock and background are never more than 10 seconds late.
         setInterval(updateSky, 10000);
+
+        // error handling
+        const LOGIN_ERRORS = {
+            rate_limited: "Discord is getting too many requests from the game's server right now. Please try again in a few minutes.",
+            cancelled: 'Login cancelled.',
+            expired: 'That login took too long. Please try again.',
+            discord: 'Discord login failed. Please try again.',
+            server: 'Something went wrong on the server. Please try again.'
+        };
+        function showLoginError() {
+            const reason = new URLSearchParams(location.search).get('login_error');
+            if (!reason) return;
+            history.replaceState(null, '', location.pathname);
+            const box = document.createElement('div');
+            box.style.fontSize = '13px';
+            box.style.maxWidth = '300px';
+            box.textContent = LOGIN_ERRORS[reason] || LOGIN_ERRORS.discord;
+            document.getElementById('account').appendChild(box);
+        }
+        showLoginError();
     </script>
 </body>
 </html>

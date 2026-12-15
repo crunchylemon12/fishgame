@@ -23,14 +23,15 @@ const LOGIN_SECONDS = 60 * 10;
 
 const app = express();
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server });
+// Claude: maxPayload rejects messages bigger than 1 KB. Real game messages are under 100 bytes.
+const wss = new WebSocketServer({ server, maxPayload: 1024 });
 
 // Claude: Fish rarities. Kept on the server so players can't change their own odds or rewards.
 const rarities = [
-    { name: 'Common', weight: 60, bananas: 0 },
-    { name: 'Uncommon', weight: 25, bananas: 1 },
-    { name: 'Rare', weight: 10, bananas: 1 },
-    { name: 'Very rare', weight: 4, bananas: 3 },
+    { name: 'Common', weight: 60, bananas: 1 },
+    { name: 'Uncommon', weight: 25, bananas: 2 },
+    { name: 'Rare', weight: 10, bananas: 3 },
+    { name: 'Very rare', weight: 4, bananas: 4 },
     { name: 'Legendary', weight: 1, bananas: 5 }
 ];
 
@@ -213,9 +214,12 @@ app.get('/auth/discord/callback', async (req, res) => {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
     <title>Logged in</title>
     <style>
-        body { font-family: 'Comic Sans MS', 'Comic Sans', cursive; text-align: center; padding: 40px 20px; }
+        body { font-family: 'Comic Sans MS', 'Comic Sans', 'Comic Neue', sans-serif; text-align: center; padding: 40px 20px; }
     </style>
 </head>
 <body>
@@ -232,13 +236,57 @@ app.get('/auth/discord/callback', async (req, res) => {
 // Claude: Logs out by deleting the session. Link to /logout from the page if you want a logout button.
 app.get('/logout', async (req, res) => {
     const token = getCookie(req, 'session');
-    if (token) await sessionsDb.deleteOne({ _id: token });
+    try {
+        if (token) await sessionsDb.deleteOne({ _id: token });
+    } catch (err) {
+        console.error('Logout failed to delete the session:', err);
+    }
     res.setHeader('Set-Cookie', 'session=; Path=/; Max-Age=0');
     res.redirect('/');
 });
 
 // Claude: How many spawn spots there are. Keep this the same as the number of entries in shorePoints in index.html.
 const SPOT_COUNT = 6;
+
+// Claude: Limits against spam and cheating.
+const MAX_MESSAGES_PER_SECOND = 20;   // more than this from one player is ignored
+const CAST_COOLDOWN_MS = 300;         // fastest allowed recast
+const GAME_WIDTH = 880, GAME_HEIGHT = 520;
+
+// Claude: The server decides when fish bite, so players can't shorten the wait by editing the page.
+const BITE_MIN_MS = 5000;
+const BITE_MAX_MS = 25000;
+// Claude: How long after a bite a catch still counts: the 1.5s to tap the !, about 1.2s for the bar, plus time for slow connections.
+const CATCH_WINDOW_MS = 6000;
+
+// Claude: Limits per IP address. People on the same Wi-Fi share one address, so these are generous.
+const MAX_CONNECTIONS_PER_IP = 10;        // open at the same time
+const MAX_NEW_CONNECTIONS_PER_MINUTE = 30;
+
+// Claude: Open connections per address, and new connections per address in the current minute.
+const openPerIp = new Map();
+const newPerIp = new Map();   // ip -> { windowStart, count }
+
+// Claude: The player's real IP address. Render sits behind Cloudflare, which puts it in True-Client-IP,
+// Claude: and players can't fake that one. The others are only used when testing on your own computer.
+function clientIp(req) {
+    return req.headers['true-client-ip']
+        || (req.headers['x-forwarded-for'] || '').split(',')[0].trim()
+        || req.socket.remoteAddress;
+}
+
+// Claude: Forgets old per-minute counts every few minutes, so the list doesn't keep growing.
+setInterval(() => {
+    const now = Date.now();
+    for (const [ip, entry] of newPerIp) {
+        if (now - entry.windowStart > 60000) newPerIp.delete(ip);
+    }
+}, 5 * 60000);
+
+// Claude: True if (x, y) is a real number inside the game area.
+function validSpot(x, y) {
+    return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= GAME_WIDTH && y >= 0 && y <= GAME_HEIGHT;
+}
 
 // Claude: Everyone currently online, by id: { spot, label } is the shore point they're standing on and their name tag.
 const players = {};
@@ -271,6 +319,27 @@ function pickSpot() {
 }
 
 wss.on('connection', (ws, req) => {
+    // Claude: Turns away an address that has too many connections open, or opened too many in the last minute.
+    const ip = clientIp(req);
+    const now = Date.now();
+    let recent = newPerIp.get(ip);
+    if (!recent || now - recent.windowStart > 60000) {
+        recent = { windowStart: now, count: 0 };
+        newPerIp.set(ip, recent);
+    }
+    recent.count++;
+    const open = openPerIp.get(ip) || 0;
+    if (open >= MAX_CONNECTIONS_PER_IP || recent.count > MAX_NEW_CONNECTIONS_PER_MINUTE) {
+        ws.close(1008, 'Too many connections');
+        return;
+    }
+    openPerIp.set(ip, open + 1);
+    ws.once('close', () => {
+        const left = (openPerIp.get(ip) || 1) - 1;
+        if (left <= 0) openPerIp.delete(ip);
+        else openPerIp.set(ip, left);
+    });
+
     const id = nextId++;
     // Claude: Starts looking up who this is right away. Messages wait for it before doing anything.
     const userReady = getUser(req).catch(() => null);
@@ -278,8 +347,19 @@ wss.on('connection', (ws, req) => {
     let bananas = 0;
     // Claude: True between a cast and a catch, so each cast can only catch one fish.
     let casting = false;
+    // Claude: For the spam limits: messages in the current second, and when this player last cast.
+    let windowStart = 0, messageCount = 0, lastCastAt = 0;
+    // Claude: The timer for this player's next bite, and when the last bite happened (0 = no bite right now).
+    let biteTimer = null, biteAt = 0;
 
     ws.on('message', async raw => {
+        const now = Date.now();
+        if (now - windowStart > 1000) {
+            windowStart = now;
+            messageCount = 0;
+        }
+        if (++messageCount > MAX_MESSAGES_PER_SECOND) return;
+
         let data;
         try { data = JSON.parse(raw); } catch { return; }
         const user = await userReady;
@@ -310,21 +390,50 @@ wss.on('connection', (ws, req) => {
 
         if (!players[id]) return;
 
-        if (data.type === 'cast') casting = true;
-        if (data.type === 'reel') casting = false;
+        if (data.type === 'cast') {
+            if (now - lastCastAt < CAST_COOLDOWN_MS || !validSpot(data.x, data.y)) return;
+            lastCastAt = now;
+            casting = true;
+            // Claude: Every cast (or bobber move) restarts the wait for a bite.
+            clearTimeout(biteTimer);
+            biteAt = 0;
+            biteTimer = setTimeout(() => {
+                biteAt = Date.now();
+                if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'bite' }));
+            }, BITE_MIN_MS + Math.random() * (BITE_MAX_MS - BITE_MIN_MS));
+            // Claude: Only the fields the game uses are sent on, so nobody can slip in anything else.
+            broadcast({ type: 'cast', id, x: Math.round(data.x), y: Math.round(data.y) }, ws);
+            return;
+        }
+
+        if (data.type === 'reel') {
+            casting = false;
+            clearTimeout(biteTimer);
+            biteAt = 0;
+            broadcast({ type: 'reel', id }, ws);
+            return;
+        }
 
         if (data.type === 'catch') {
-            if (!casting) return;
+            // Claude: Only counts if a fish actually bit, and only shortly after the bite.
+            if (!casting || !biteAt || now - biteAt > CATCH_WINDOW_MS) return;
+            biteAt = 0;
             casting = false;
             const fish = pickWeighted(rarities);
             if (user) {
-                // Claude: $inc adds to the saved total, so two open tabs (or the Discord bot) can't overwrite each other's bananas.
-                const updated = await usersDb.findOneAndUpdate(
-                    { _id: user._id },
-                    { $inc: { bananas: fish.bananas } },
-                    { returnDocument: 'after' }
-                );
-                bananas = updated.bananas;
+                try {
+                    // Claude: $inc adds to the saved total, so two open tabs (or the Discord bot) can't overwrite each other's bananas.
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id },
+                        { $inc: { bananas: fish.bananas } },
+                        { returnDocument: 'after' }
+                    );
+                    // Claude: If their record was deleted while they were online, keep the old number instead of crashing.
+                    bananas = updated ? updated.bananas : bananas;
+                } catch (err) {
+                    console.error('Saving a catch failed:', err);
+                    return;
+                }
             } else {
                 bananas += fish.bananas;
             }
@@ -333,10 +442,11 @@ wss.on('connection', (ws, req) => {
             return;
         }
 
-        broadcast({ ...data, id }, ws);
+        // Claude: Any other message type is ignored, so nobody can send fake messages to other players.
     });
 
     ws.on('close', async () => {
+        clearTimeout(biteTimer);
         // Claude: A kicked connection was already removed from the beach, so it isn't announced twice.
         if (players[id]) {
             delete players[id];
@@ -366,6 +476,9 @@ async function ensureExpiryRule(collection, seconds) {
         await collection.createIndex({ createdAt: 1 }, { expireAfterSeconds: seconds });
     }
 }
+
+// Claude: Safety net: an unexpected error in one player's message is logged instead of crashing the server for everyone.
+process.on('unhandledRejection', err => console.error('Unhandled error:', err));
 
 const PORT = process.env.PORT || 3000;
 // Claude: Connects to MongoDB before starting. The expiry rules delete old sessions after SESSION_SECONDS
