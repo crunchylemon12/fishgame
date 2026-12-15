@@ -3,10 +3,6 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <!-- load comic neue -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
     <style>
         body {
             margin: 0;
@@ -15,7 +11,8 @@
             align-items: center;
             height: 100vh;
             background: #222;
-            font-family: 'Comic Sans MS', 'Comic Sans', 'Comic Neue', sans-serif;
+            font-family: 'Comic Sans MS', 'Comic Sans', cursive;
+            touch-action: manipulation;
         }
         #game {
             position: relative;
@@ -95,28 +92,6 @@
             white-space: nowrap;
             pointer-events: none;
         }
-        .login-error {
-            max-width: 300px;
-            margin-top: 4px;
-            font-size 13px;
-        }
-        #kicked {
-            position: absolute;
-            inset: 0;
-            z-index: 2;
-            display: none;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            gap: 8px;
-            background: rgba(255, 255, 255, 0.85);
-            color: black;
-            font-size: 18px;
-            text-align: center;
-        }
-        #kicked a {
-            color: black;
-        }
     </style>
 
 </head>
@@ -130,14 +105,10 @@
         <div id="my-label" class="name-label"></div>
         <div id="account"><a href="/login">Log in with Discord</a></div>
         <div id="bananas">bananas: 0</div>
-        <div id="kicked">
-            You're playing on another device.
-            <a href="/">Play here instead</a>
-        </div>
     </div>
 
 
-    <dialog id="popup" onclick="stop()">
+    <dialog id="popup" onpointerdown="stop()">
         <div id="bar">
             <div id="zone">
             </div>
@@ -223,32 +194,44 @@
             return 0.55;
         }
 
-
-        let pos = 0, zoneStart = 0, loop, active = false;
+        const LINE_SPEED = 250;
+        let pos = 0, zoneStart = 0, loop, active = false, startTime = 0;
 
         function start() {
             pos = 0;
             active = true;
             zoneStart = Math.floor(Math.random() * 200) + 40;
             zone.style.left = zoneStart + 'px';
+            line.style.transform = 'translateX(0px)';
             msg.textContent = 'Click anywhere to catch!';
             popup.showModal();
+            startTime = performance.now();
 
-            loop = setInterval(() => {
-                pos += 4;
-                line.style.left = pos + 'px';
-                if (pos >= 296) end(false);
-            }, 16);
+            loop = requestAnimationFrame(step); // line moves once per screen refresh (hz)
+
         }
+
+        function step(now) {
+            if (!active) return;
+            pos = Math.min((now - startTime) / 1000 * LINE_SPEED, 296);
+            line.style.transform = 'translateX(${pos}px)';
+            if (pos >= 296) {
+                end(false);
+                return;
+            }
+            loop = requestAnimationFrame(step);
+        }
+        
 
         function stop() {
             if (!active) return;
+            pos = Math.min((performance.now() - startTime) / 1000 * LINE_SPEED, 296);
             end(pos >= zoneStart && pos <= zoneStart + 60);
         }
 
         function end(win) {
             active = false;
-            clearInterval(loop);
+            cancelAnimationFrame(loop);
             if (win) {
                 msg.textContent = 'Reeling it in...';
                 send({type: 'catch'});
@@ -283,7 +266,7 @@
                 spawnPlayer(data.spot);
                 document.getElementById('my-label').textContent = data.label;
                 showAccount(data.name);
-                bananaDisplay.textContent = 'bananas: ' + data.bananas;
+                bananaDisplay.textContent = 'bananas ' + data.bananas;
                 // draws everyone who is already online
                 for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label);
                 
@@ -292,15 +275,6 @@
             } else if (data.type === 'caught') {
                 msg.textContent = 'You caught: ' + data.fish + ' (+' + data.earned + ' bananas)';
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
-            } else if (data.type === 'kicked') {
-                // someone joined on another device
-                myId = null;
-                if (active) {
-                    active = false;
-                    clearInterval(loop);
-                    popup.close();
-                }
-                document.getElementById('kicked').style.display = 'flex';
             } else if (data.type === 'cast' && others[data.id]) {
                 const o = others[data.id];
                 o.bobber.style.left = data.x + 'px';
@@ -318,7 +292,7 @@
                 const o = others[data.id];
                 o.img.remove();
                 o.bobber.remove();
-                o.line.remove();
+                o.line.remove;
                 o.nameTag.remove();
                 delete others[data.id];
             }
@@ -358,33 +332,9 @@
         }
 
         function showAccount(name) {
-            if (!name) return;
-            const account = document.getElementById('account');
-            account.textContent = 'hello ' + name + ' ';
-            const logout = document.createElement('a');
-            logout.href = '/logout';
-            logout.textContent = '(Log out)';
-            account.appendChild(logout);
+            if (name) document.getElementById('account').textContent = 'Hello, ' + name;
         }
 
-    // login error handling
-    const LOGIN_ERRORS = {
-      rate_limited: "Discord is getting too many requests to log in from the servers. Try again in a few minutes?",
-      cancelled: 'Login cancelled.',
-      expired: 'That login took too long. Please try again.',
-      discord: 'Discord login failed. Please try again.',
-      server: 'Something went wrong on the server. Please try again.'
-    };
-    function showLoginError() {
-        const reason = new URLSearchParams(location.search).get('login_error');
-        if (!reason) return;
-        history.replaceState(null, '', location.pathname);
-        const box = document.createElement('div');
-        box.className = 'login-error';
-        box.textContent = LOGIN_ERRORS[reason] || LOGIN_ERRORS.discord;
-        document.getElementById('account').appendChild(box);
-    }
-    showLoginError();
     </script>
 </body>
 </html>
