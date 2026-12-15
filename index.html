@@ -67,21 +67,27 @@
             background: white;
             left: 0;
         }
-        #account, #bananas {
+        #top-left, #bananas {
             position: absolute;
             top: 10px;
             z-index: 1;
             color: black;
             font-size: 16px;
         }
-        #account {
+        #top-left {
             left: 10px;
         }
         #bananas {
             right: 10px;
         }
         #account a {
-            color: black;
+            color: inherit;
+        }
+        #clock {
+            margin-top: 4px;
+        }
+        #game.night #top-left, #game.night #bananas {
+            color: white;
         }
         .name-label {
             position: absolute;
@@ -103,7 +109,10 @@
         <div id="bobber"></div>
         <img id="player" src="player.png" alt="Player" style="display: none">
         <div id="my-label" class="name-label"></div>
-        <div id="account"><a href="/login">Log in with Discord</a></div>
+        <div id="top-left">
+            <div id="account"><a href="/login">Log in with Discord</a></div>
+            <div id="clock"></div>
+        </div>
         <div id="bananas">bananas: 0</div>
     </div>
 
@@ -214,7 +223,7 @@
         function step(now) {
             if (!active) return;
             pos = Math.min((now - startTime) / 1000 * LINE_SPEED, 296);
-            line.style.transform = 'translateX(${pos}px)';
+            line.style.transform = `translateX(${pos}px)`;
             if (pos >= 296) {
                 end(false);
                 return;
@@ -292,7 +301,7 @@
                 const o = others[data.id];
                 o.img.remove();
                 o.bobber.remove();
-                o.line.remove;
+                o.line.remove();
                 o.nameTag.remove();
                 delete others[data.id];
             }
@@ -335,6 +344,66 @@
             if (name) document.getElementById('account').textContent = 'Hello, ' + name;
         }
 
+        // time related stuff
+        const SUN_LAT = 40.1007, SUN_LNG = -74.8518;
+        const TWILIGHT_MINUTES = 30;
+        const BACKGROUNDS = {
+            sunrise: 'beach_sunrise.png',
+            day: 'beach.png',
+            sunset: 'beach_sunset.png',
+            night: 'beach_night.png'
+        };
+
+        const clockFormat = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+        });
+
+        // Claude: Today's sunrise and sunset for a place (a standard astronomy formula, accurate to about a minute).
+        function sunTimes(date, lat, lng) {
+            const RAD = Math.PI / 180, DAY_MS = 86400000, J1970 = 2440588, J2000 = 2451545, J0 = 0.0009;
+            const lw = -lng * RAD, phi = lat * RAD;
+            const d = date.valueOf() / DAY_MS - 0.5 + J1970 - J2000;
+            const n = Math.round(d - J0 - lw / (2 * Math.PI));
+            const ds = J0 + lw / (2 * Math.PI) + n;
+            const M = RAD * (357.5291 + 0.98560028 * ds);
+            const C = RAD * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M));
+            const L = M + C + RAD * 102.9372 + Math.PI;
+            const dec = Math.asin(Math.sin(L) * Math.sin(RAD * 23.4397));
+            const noon = J2000 + ds + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+            const w = Math.acos((Math.sin(-0.833 * RAD) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec)));
+            const set = J2000 + (J0 + (w + lw) / (2 * Math.PI) + n) + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+            const rise = noon - (set - noon);
+            const toDate = j => new Date((j + 0.5 - J1970) * DAY_MS);
+            return { sunrise: toDate(rise), sunset: toDate(set) };
+        }
+
+        // Claude: Which background fits right now: 'sunrise', 'day', 'sunset' or 'night'.
+        function skyPhase(now) {
+            const { sunrise, sunset } = sunTimes(now, SUN_LAT, SUN_LNG);
+            const twilight = TWILIGHT_MINUTES * 60000;
+            if (now < sunrise - twilight || now > sunset + twilight) return 'night';
+            if (now <= sunrise.getTime() + twilight) return 'sunrise';
+            if (now < sunset - twilight) return 'day';
+            return 'sunset';
+        }
+
+        // Claude: Loads all four backgrounds now, so switching doesn't flash a blank beach.
+        for (const file of Object.values(BACKGROUNDS)) new Image().src = file;
+
+        let currentPhase = null;
+        function updateSky() {
+            const now = new Date();
+            document.getElementById('clock').textContent = clockFormat.format(now);
+            const phase = skyPhase(now);
+            if (phase !== currentPhase) {
+                currentPhase = phase;
+                game.style.backgroundImage = `url('${BACKGROUNDS[phase]}')`;
+                game.classList.toggle('night', phase === 'night');
+            }
+        }
+        updateSky();
+        // Claude: Checks every 10 seconds, so the clock and background are never more than 10 seconds late.
+        setInterval(updateSky, 10000);
     </script>
 </body>
 </html>
