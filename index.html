@@ -517,7 +517,8 @@
             }
         }
  
-        const REEL_SECONDS = 1;
+        const REEL_SECONDS = 0.7;
+        const TURN_PART = 0.15;   
         const FISH_SCALE = 0.12;
         const CATCH_SHOW_SECONDS = 3;
         const hookedFish = document.getElementById('hooked-fish');
@@ -557,6 +558,10 @@
             bob.classList.remove('bobbing', 'biting');
             const startX = parseFloat(bob.style.left);
             const startY = parseFloat(bob.style.top);
+            const travel = Math.atan2(tip.y - startY, tip.x - startX) * 180 / Math.PI;
+            let turn = travel + 180 - 90;  
+            turn = ((turn + 540) % 360) - 180;   
+            fishEl.style.transform = 'rotate(90deg)';
             const startTime = performance.now();
             cancelAnimationFrame(path._anim);
 
@@ -569,7 +574,10 @@
                 bob.style.top = by + 'px';
                 // Claude: Puts the fish's mouth on the bobber; the CSS rotation makes the body hang below it.
                 fishEl.style.left = bx + 'px';
-                fishEl.style.top = (by - h / 2) + 'px';
+                fishEl.style.top = (by - h / 2) + 'px';            
+                const angle = 90 + turn * Math.min(t / TURN_PART, 1);
+                const flip = Math.cos(angle * Math.PI / 180) < 0 ? ' scaleY(-1)' : '';
+                fishEl.style.transform = `rotate(${angle}deg)${flip}`;
                 path.setAttribute('d', curvedPath(tip.x, tip.y, bx, by));
                 if (t < 1) path._anim = requestAnimationFrame(frame);
                 else done();
