@@ -504,9 +504,19 @@
         socket.onclose = e => {
             if (e.code === 4000) return;
             const box = document.getElementById('kicked');
-            box.textContent = e.code === 1008
-                ? 'Too many players are connected from your network. Close a tab and try again.'
-                : 'Disconnected from the game. Refresh the page to keep fishing.';
+            if (e.code === 1008) {
+                box.textContent = 'Too many players are connected from your network. Close a tab and try again.';
+            } else {
+                // Claude: "Refresh the page" is a link that reloads the game.
+                box.textContent = 'Disconnected from the game. ';
+                const refresh = document.createElement('a');
+                refresh.href = '#';
+                refresh.textContent = 'Refresh the page';
+                refresh.onclick = ev => { ev.preventDefault(); location.reload(); };
+                const line = document.createElement('span');
+                line.append(box.firstChild, refresh, ' to keep fishing.');
+                box.appendChild(line);
+            }
             box.style.display = 'flex';
         };
 
