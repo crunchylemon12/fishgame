@@ -30,24 +30,27 @@ const wss = new WebSocketServer({ server, maxPayload: 1024 });
 // Claude: A catch picks a rarity first (by weight), then one fish from that rarity at random.
 // Claude: To change the odds, edit a weight. Weights don't need to add up to 100; each one is its share of the total.
 // Claude: Each fish has its own banana value, so two fish of the same rarity can be worth different amounts.
-// Claude: To add a fish, put its picture in the "fish" folder and add one line to the right rarity: { name: '...', bananas: 3, image: 'fish/....png' }.
+// Claude: To add a fish, put its picture in the "fish" folder and add one line to the right rarity: { id: '...', name: '...', bananas: 3, image: 'fish/....png' }.
+// Claude: The id is how catches are saved in the database, so give each fish its own and never change it once people have caught it
+// Claude: (renaming the fish is fine). Use only letters, numbers and _ in ids: no dots or $.
+// Claude: The Critterpedia lists fish in the same order as here.
 const rarities = [
-    { name: 'Common', weight: 60, fish: [
-        { name: 'Smallmouth Bass', bananas: 1, image: 'fish/1_smbass.png' },
-        { name: 'Brown Trout', bananas: 1, image: 'fish/1_btrout.png' }
+    { name: 'Common', weight: 64, fish: [
+        { id: 'smbass', name: 'Smallmouth Bass', bananas: 2, image: 'fish/1_smbass.png' },
+        { id: 'btrout', name: 'Brown Trout', bananas: 3, image: 'fish/1_btrout.png' }
     ] },
     { name: 'Uncommon', weight: 25, fish: [
-        { name: 'Carp', bananas: 2, image: 'fish/2_carp.png' },
-        { name: 'Rainbow Trout', bananas: 2, image: 'fish/2_rtrout.png' }
+        { id: 'carp', name: 'Carp', bananas: 2, image: 'fish/2_carp.png' },
+        { id: 'rtrout', name: 'Rainbow Trout', bananas: 5, image: 'fish/2_rtrout.png' }
     ] },
     { name: 'Rare', weight: 10, fish: [
-        { name: 'Eel', bananas: 3, image: 'fish/3_eel.png' }
+        { id: 'eel', name: 'Eel', bananas: 12, image: 'fish/3_eel.png' }
     ] },
-    { name: 'Epic', weight: 4, fish: [
-        { name: 'Catfish', bananas: 4, image: 'fish/4_catfish.png' }
+    { name: 'Epic', weight: 0.95, fish: [
+        { id: 'catfish', name: 'Catfish', bananas: 20, image: 'fish/4_catfish.png' }
     ] },
-    { name: 'Legendary', weight: 1, fish: [
-        { name: 'Sturgeon', bananas: 5, image: 'fish/5_sturgeon.png' }
+    { name: 'Legendary', weight: 0.05, fish: [
+        { id: 'sturgeon', name: 'Sturgeon', bananas: 500, image: 'fish/5_sturgeon.png' }
     ] }
 ];
 
@@ -66,8 +69,14 @@ function pickWeighted(items) {
 function pickFish() {
     const rarity = pickWeighted(rarities.filter(r => r.fish.length > 0));
     const fish = rarity.fish[Math.floor(Math.random() * rarity.fish.length)];
-    return { rarity: rarity.name, bananas: fish.bananas, name: fish.name, image: fish.image };
+    return { id: fish.id, rarity: rarity.name, bananas: fish.bananas, name: fish.name, image: fish.image };
 }
+
+// Claude: Every fish, grouped by rarity. Sent to players so the Critterpedia can show uncaught fish as silhouettes.
+const critterpedia = rarities.map(r => ({
+    rarity: r.name,
+    fish: r.fish.map(f => ({ id: f.id, name: f.name, bananas: f.bananas, image: f.image }))
+}));
 
 // Claude: Reads one cookie from a request. Cookies arrive as a single "a=1; b=2" string.
 function getCookie(req, name) {
@@ -366,6 +375,8 @@ wss.on('connection', (ws, req) => {
     const userReady = getUser(req).catch(() => null);
     // Claude: Guests' bananas live only here and are lost when they disconnect.
     let bananas = 0;
+    // Claude: How many of each fish this player has caught, by fish id. Saved for Discord users; guests lose it when they leave.
+    let catches = {};
     // Claude: True between a cast and a catch, so each cast can only catch one fish.
     let casting = false;
     // Claude: For the spam limits: messages in the current second, and when this player last cast.
@@ -389,6 +400,7 @@ wss.on('connection', (ws, req) => {
             if (players[id]) return;
             if (user) {
                 bananas = user.bananas;
+                catches = user.catches || {};
                 // Claude: Same Discord account already playing somewhere else: disconnect that one.
                 const old = onlineUsers.get(user._id);
                 if (old && old.ws !== ws) kickConnection(old);
@@ -401,7 +413,9 @@ wss.on('connection', (ws, req) => {
                 type: 'init', id, spot, players,
                 name: user ? user.name : null,
                 label,
-                bananas
+                bananas,
+                critterpedia,
+                catches
             }));
             // Claude: The label is stored with the spot, so players who join later get everyone's names in their init message.
             players[id] = { spot, label };
@@ -446,19 +460,23 @@ wss.on('connection', (ws, req) => {
                     // Claude: $inc adds to the saved total, so two open tabs (or the Discord bot) can't overwrite each other's bananas.
                     const updated = await usersDb.findOneAndUpdate(
                         { _id: user._id },
-                        { $inc: { bananas: fish.bananas } },
+                        { $inc: { bananas: fish.bananas, ['catches.' + fish.id]: 1 } },
                         { returnDocument: 'after' }
                     );
                     // Claude: If their record was deleted while they were online, keep the old number instead of crashing.
-                    bananas = updated ? updated.bananas : bananas;
+                    if (updated) {
+                        bananas = updated.bananas;
+                        catches = updated.catches || catches;
+                    }
                 } catch (err) {
                     console.error('Saving a catch failed:', err);
                     return;
                 }
             } else {
                 bananas += fish.bananas;
+                catches[fish.id] = (catches[fish.id] || 0) + 1;
             }
-            ws.send(JSON.stringify({ type: 'caught', rarity: fish.rarity, fish: fish.name, image: fish.image, earned: fish.bananas, bananas }));
+            ws.send(JSON.stringify({ type: 'caught', fishId: fish.id, count: catches[fish.id] || 1, rarity: fish.rarity, fish: fish.name, image: fish.image, earned: fish.bananas, bananas }));
             // Claude: Tells everyone else what was caught, so it can show above this player's name.
             broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name, image: fish.image }, ws);
             return;
