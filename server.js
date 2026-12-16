@@ -26,16 +26,32 @@ const server = http.createServer(app);
 // Claude: maxPayload rejects messages bigger than 1 KB. Real game messages are under 100 bytes.
 const wss = new WebSocketServer({ server, maxPayload: 1024 });
 
-// Claude: Fish rarities. Kept on the server so players can't change their own odds or rewards.
+// Claude: Fish rarities and the fish in each one. Kept on the server so players can't change their own odds or rewards.
+// Claude: A catch picks a rarity first (by weight), then one fish from that rarity at random.
+// Claude: To change the odds, edit a weight. Weights don't need to add up to 100; each one is its share of the total.
+// Claude: Each fish has its own banana value, so two fish of the same rarity can be worth different amounts.
+// Claude: To add a fish, put its picture in the "fish" folder and add one line to the right rarity: { name: '...', bananas: 3, image: 'fish/....png' }.
 const rarities = [
-    { name: 'Common', weight: 60, bananas: 1 },
-    { name: 'Uncommon', weight: 25, bananas: 2 },
-    { name: 'Rare', weight: 10, bananas: 3 },
-    { name: 'Very rare', weight: 4, bananas: 5 },
-    { name: 'Legendary', weight: 1, bananas: 20 }
+    { name: 'Common', weight: 64, fish: [
+        { name: 'Smallmouth Bass', bananas: 2, image: 'fish/1_smbass.png' },
+        { name: 'Brown Trout', bananas: 3, image: 'fish/1_btrout.png' }
+    ] },
+    { name: 'Uncommon', weight: 25, fish: [
+        { name: 'Carp', bananas: 2, image: 'fish/2_carp.png' },
+        { name: 'Rainbow Trout', bananas: 5, image: 'fish/2_rtrout.png' }
+    ] },
+    { name: 'Rare', weight: 10, fish: [
+        { name: 'Eel', bananas: 12, image: 'fish/3_eel.png' }
+    ] },
+    { name: 'Epic', weight: 0.95, fish: [
+        { name: 'Catfish', bananas: 20, image: 'fish/4_catfish.png' }
+    ] },
+    { name: 'Legendary', weight: 0.05, fish: [
+        { name: 'Sturgeon', bananas: 1000, image: 'fish/5_sturgeon.png' }
+    ] }
 ];
 
-// Claude: Same weighted pick as before, but it returns the whole rarity so the banana value comes with it.
+// Claude: Picks one item, where items with a bigger weight come up more often.
 function pickWeighted(items) {
     const totalWeight = items.reduce((sum, item) => sum + item.weight, 0);
     let random = Math.random() * totalWeight;
@@ -43,6 +59,14 @@ function pickWeighted(items) {
         if (random < item.weight) return item;
         random -= item.weight;
     }
+    return items[items.length - 1];
+}
+
+// Claude: Rarity first, then any fish in it with equal chances. Rarities with no fish listed are skipped.
+function pickFish() {
+    const rarity = pickWeighted(rarities.filter(r => r.fish.length > 0));
+    const fish = rarity.fish[Math.floor(Math.random() * rarity.fish.length)];
+    return { rarity: rarity.name, bananas: fish.bananas, name: fish.name, image: fish.image };
 }
 
 // Claude: Reads one cookie from a request. Cookies arrive as a single "a=1; b=2" string.
@@ -214,12 +238,9 @@ app.get('/auth/discord/callback', async (req, res) => {
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
     <title>Logged in</title>
     <style>
-        body { font-family: 'Comic Sans MS', 'Comic Sans', 'Comic Neue', sans-serif; text-align: center; padding: 40px 20px; }
+        body { font-family: 'Comic Sans MS', 'Comic Sans', cursive; text-align: center; padding: 40px 20px; }
     </style>
 </head>
 <body>
@@ -419,7 +440,7 @@ wss.on('connection', (ws, req) => {
             if (!casting || !biteAt || now - biteAt > CATCH_WINDOW_MS) return;
             biteAt = 0;
             casting = false;
-            const fish = pickWeighted(rarities);
+            const fish = pickFish();
             if (user) {
                 try {
                     // Claude: $inc adds to the saved total, so two open tabs (or the Discord bot) can't overwrite each other's bananas.
@@ -437,10 +458,9 @@ wss.on('connection', (ws, req) => {
             } else {
                 bananas += fish.bananas;
             }
-            ws.send(JSON.stringify({ type: 'caught', fish: fish.name, earned: fish.bananas, bananas }));
-            // Claude: Tells everyone else what this player caught (only the fish name, nothing about bananas).
-            broadcast({ type: 'other_catch', id, fish: fish.name }, ws);
-            // Claude: Catches aren't relayed to other players.
+            ws.send(JSON.stringify({ type: 'caught', rarity: fish.rarity, fish: fish.name, image: fish.image, earned: fish.bananas, bananas }));
+            // Claude: Tells everyone else what was caught, so it can show above this player's name.
+            broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name }, ws);
             return;
         }
 

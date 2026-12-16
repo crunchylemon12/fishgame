@@ -192,6 +192,14 @@
             opacity: 0;
             transition: opacity 0.5s;            
         }
+        /* picture of fishies */
+        #fish-img {
+            display: none;
+            max-width: 280px;
+            max-height: 120px;
+            margin: 0 auto 8px;
+        }
+        .catch-box { text-align: center; }
     </style>
 
 </head>
@@ -221,6 +229,7 @@
                 <div id="line">
                 </div>
             </div>
+            <img id ="fish-img" alt="">
             <p id="msg">Click anywhere to catch!</p>
         </div>
     </dialog>
@@ -451,6 +460,7 @@
             zone.style.left = zoneStart + 'px';
             line.style.transform = 'translateX(0px)';
             msg.textContent = 'Click anywhere to catch!';
+            document.getElementById('fish-img').style.display = 'none';
             popup.showModal();
             startTime = performance.now();
 
@@ -488,7 +498,7 @@
             setTimeout(() => {
                 popup.close();
                 reelIn();
-            }, 1000);
+            }, win ? 3000 : 1000);
         }
 
         let myId = null;
@@ -535,7 +545,11 @@
             } else if (data.type === 'spawn') {
                 addOther(data.id, data.spot, data.label);
             } else if (data.type === 'caught') {
-                msg.textContent = 'You caught: ' + data.fish + ' (+' + data.earned + ' bananas)';
+                msg.textContent = 'You caught a ' + data.rarity + ' ' + data.fish + '! (+' + data.earned + ' bananas)';
+                const fishImg = document.getElementById('fish-img');
+                fishImg.src = data.image;
+                fishImg.alt = data.fish;
+                fishImg.style.display = 'block';
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
             } else if (data.type === 'kicked') {
                 myId = null;
@@ -554,8 +568,8 @@
                 animateCast(o.line, o.bobber, tip, data.x, data.y);
             } else if (data.type === 'other_catch' && others[data.id]) {
                 const o = others[data.id];
-                o.catchTag.textContent = data.fish;
-                o.catchTag.style.color = RARITY_COLORS[data.fish] || 'black';
+                o.catchTag.textContent = data.rarity + ' ' + data.fish;
+                o.catchTag.style.color = RARITY_COLORS[data.rarity] || 'black';
                 o.catchTag.style.opacity = 1;
                 clearTimeout(o.catchTimer);
                 o.catchTimer = setTimeout(() => { o.catchTag.style.opacity = 0; }, CATCH_LABEL_SECONDS * 1000);
@@ -579,7 +593,7 @@
         };
         const RARITY_COLORS = {
             'Legendary': 'orange',
-            'Very rare': 'purple',
+            'Epic': 'purple',
             'Rare': 'blue',
             'Uncommon': 'green',
             'Common': 'black'
