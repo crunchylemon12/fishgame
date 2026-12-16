@@ -494,6 +494,7 @@
         
 
         function stop() {
+            if (catchCloseTimer) { closeCatch(); return; }
             if (!active) return;
             pos = Math.min((performance.now() - startTime) / 1000 * LINE_SPEED, 296);
             end(pos >= zoneStart && pos <= zoneStart + 60);
@@ -595,16 +596,31 @@
         }
 
       
+                let catchCloseTimer = null;
+
+        
         function showCatch(data) {
             document.getElementById('bar').style.display = 'none';
-            msg.textContent = 'You caught a ' + data.rarity + ' ' + data.fish + '! (+' + data.earned + ' bananas)';
+            const fishName = document.createElement('span');
+            fishName.textContent = data.rarity + ' ' + data.fish;
+            fishName.style.color = RARITY_COLORS[data.rarity] || 'black';
+            fishName.style.fontWeight = 'bold';
+            msg.textContent = 'You caught a ';
+            msg.append(fishName, '! (+' + data.earned + ' bananas)');
             const fishImg = document.getElementById('fish-img');
             fishImg.src = data.image;
             fishImg.alt = data.fish;
             fishImg.style.display = 'block';
             bananaDisplay.textContent = 'bananas: ' + data.bananas;
             popup.showModal();
-            setTimeout(() => popup.close(), CATCH_SHOW_SECONDS * 1000);
+            catchCloseTimer = setTimeout(closeCatch, CATCH_SHOW_SECONDS * 1000);
+        }
+
+        // Claude: Closes the catch box, either by a tap or after a few seconds, whichever comes first.
+        function closeCatch() {
+            clearTimeout(catchCloseTimer);
+            catchCloseTimer = null;
+            popup.close();
         }
 
         let myId = null;
@@ -702,7 +718,7 @@
             'Uncommon': 'green',
             'Common': 'black'
         };
-        const CATCH_LABEL_SECONDS = 3;
+        const CATCH_LABEL_SECONDS = 5; // other players catch label above their names
 
         function addOther(id, spotIndex, label) {
             const px = spawnPoints[spotIndex].x * game.clientWidth;
