@@ -32,22 +32,22 @@ const wss = new WebSocketServer({ server, maxPayload: 1024 });
 // Claude: Each fish has its own banana value, so two fish of the same rarity can be worth different amounts.
 // Claude: To add a fish, put its picture in the "fish" folder and add one line to the right rarity: { name: '...', bananas: 3, image: 'fish/....png' }.
 const rarities = [
-    { name: 'Common', weight: 64, fish: [
-        { name: 'Smallmouth Bass', bananas: 2, image: 'fish/1_smbass.png' },
-        { name: 'Brown Trout', bananas: 3, image: 'fish/1_btrout.png' }
+    { name: 'Common', weight: 60, fish: [
+        { name: 'Smallmouth Bass', bananas: 1, image: 'fish/1_smbass.png' },
+        { name: 'Brown Trout', bananas: 1, image: 'fish/1_btrout.png' }
     ] },
     { name: 'Uncommon', weight: 25, fish: [
         { name: 'Carp', bananas: 2, image: 'fish/2_carp.png' },
-        { name: 'Rainbow Trout', bananas: 5, image: 'fish/2_rtrout.png' }
+        { name: 'Rainbow Trout', bananas: 2, image: 'fish/2_rtrout.png' }
     ] },
     { name: 'Rare', weight: 10, fish: [
-        { name: 'Eel', bananas: 12, image: 'fish/3_eel.png' }
+        { name: 'Eel', bananas: 3, image: 'fish/3_eel.png' }
     ] },
-    { name: 'Epic', weight: 0.95, fish: [
-        { name: 'Catfish', bananas: 20, image: 'fish/4_catfish.png' }
+    { name: 'Epic', weight: 4, fish: [
+        { name: 'Catfish', bananas: 4, image: 'fish/4_catfish.png' }
     ] },
-    { name: 'Legendary', weight: 0.05, fish: [
-        { name: 'Sturgeon', bananas: 1000, image: 'fish/5_sturgeon.png' }
+    { name: 'Legendary', weight: 1, fish: [
+        { name: 'Sturgeon', bananas: 5, image: 'fish/5_sturgeon.png' }
     ] }
 ];
 
@@ -460,7 +460,7 @@ wss.on('connection', (ws, req) => {
             }
             ws.send(JSON.stringify({ type: 'caught', rarity: fish.rarity, fish: fish.name, image: fish.image, earned: fish.bananas, bananas }));
             // Claude: Tells everyone else what was caught, so it can show above this player's name.
-            broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name }, ws);
+            broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name, image: fish.image }, ws);
             return;
         }
 
