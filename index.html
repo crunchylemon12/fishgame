@@ -46,11 +46,9 @@
         }
         #bobber, .other-bobber {
             position: absolute;
-            width: 12px;
-            height: 12px;
-            background: red;
-            border: 2px solid white;
-            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            background: url('items/bobbers/bobber1.png') no-repeat center/contain;
             transform: translate(-50%, -50%);
             display: none;
             pointer-events: none;
@@ -277,16 +275,16 @@
         #pedia-guest a { color: red; }
         /* ----- */
 
-        #logout-confirm {
+        #logout-confirm, #equip-confirm {
             border: 3px solid black;
             border-radius: 12px;
             background: white;
             padding: 16px 20px;
             text-align: center;
         }
-        #logout-confirm::backdrop { background: rgba(0, 0, 0, 0.4); }
-        #logout-confirm p { margin: 0 0 12px; }
-        #logout-confirm button {
+        #logout-confirm::backdrop, #equip-confirm::backdrop { background: rgba(0, 0, 0, 0.4); }
+        #logout-confirm p, #equip-confirm p { margin: 0 0 12px; }
+        #logout-confirm button, #equip-confirm button {
             font: inherit;
             margin: 0 6px;
             padding: 4px 14px;
@@ -299,8 +297,8 @@
         /* shop building */ 
         #shop {
             position: absolute;
-            left: 20px;
-            top: 130px;
+            left: 100px;
+            top: 40px;
             width: 160px;
             height: 160px;
             background: url('shop.png') no-repeat center/contain;
@@ -313,12 +311,74 @@
             }
         }
 
+        /* shop starts below */
+        #shop-window {
+            width: min(820px, 94vw);
+            max-height: 88vh;
+            padding: 0;
+            border: 3px solid black;
+            border-radius: 12px;
+            background: #fdf6dc;
+            overflow-y: auto;
+        }
+        #shop-window::backdrop { background: rgba(0, 0, 0, 0.4); }
+        .shop-inner { padding: 16px 20px; }
+        .shop-inner h2 { margin: 0; text-align: center; }
+        .shop-inner h3 { margin: 10px 0 6px; }
+        #shop-bananas { text-align: center; margin: 4px 0; }
+        #shop-error { text-align: center; margin: 4px 0; color: red; min-height: 1.2em; }
+        .shop-close {
+            float: right;
+            font: inherit;
+            font-size: 20px;
+            background: none;
+            border: none;
+            cursor: pointer;
+        }
+        .shop-columns {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 16px;
+        }
+        /* Claude: On narrow phone screens the two columns stack. */
+        @media (max-width: 600px) {
+            .shop-columns { grid-template-columns: 1fr; }
+        }
+        .shop-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: white;
+            border: 2px solid black;
+            border-radius: 8px;
+            padding: 6px 8px;
+            margin-bottom: 8px;
+        }
+        .shop-item img { width: 44px; height: 44px; object-fit: contain; }
+        .shop-item .shop-info { flex: 1; }
+        .shop-item .shop-name { font-weight: bold; }
+        .shop-item button, #shop-rod button {
+            font: inherit;
+            padding: 4px 10px;
+            border: 2px solid black;
+            border-radius: 8px;
+            background: #fdf6dc;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .shop-item button:disabled, #shop-rod button:disabled { opacity: 0.5; cursor: default; }
+        #shop-rod .rod-picture { display: block; width: 110px; height: 110px; object-fit: contain; margin: 0 auto; }
+        #shop-rod .rod-name { text-align: center; font-weight: bold; margin-bottom: 8px; }
+        .guest-warning { display: none; margin: 0 0 6px; text-align: center; color: red; }
+        .guest-warning a { color: red; }
+        /* shop ends here */
+
     </style>
 
 </head>
 <body>
     <div id="game" onpointerdown="cast(event)">
-        <div id="shop" title="Shop" onpointerdown="event.stopPropagation()"></div>
+                <div id="shop" title="Shop" onpointerdown="event.stopPropagation()" onclick="openShop()"></div>
         <svg id="line-svg">
             <path id="cast-line" stroke="black" stroke-width="2" fill="none" />
         </svg>
@@ -367,6 +427,33 @@
         <p>Are you sure you want to log out of Discord?</p>
         <button onclick="location.href = '/logout'">Log out</button>
         <button onclick="document.getElementById('logout-confirm').close()">Cancel</button>
+    </dialog>
+
+    <dialog id="shop-window" onpointerdown="if (event.target === this) closeShop()">
+        <div class="shop-inner">
+            <button class="shop-close" onclick="closeShop()">✕</button>
+            <h2>Shop</h2>
+            <p id="shop-guest" class="guest-warning"><a href="/login">Log in to Discord</a> to save your progress!</p>
+            <p id="shop-bananas"></p>
+            <p id="shop-error"></p>
+            <div class="shop-columns">
+                <div>
+                    <h3>Bobbers</h3>
+                    <div id="shop-bobbers"></div>
+                </div>
+                <div>
+                    <h3>Fishing Rod</h3>
+                    <div id="shop-rod"></div>
+                </div>
+            </div>
+        </div>
+    </dialog>
+
+
+    <dialog id="equip-confirm">
+        <p id="equip-text"></p>
+        <button onclick="equipJustBought()">Equip now</button>
+        <button onclick="document.getElementById('equip-confirm').close()">Not now</button>
     </dialog>
 
     <script>
@@ -539,7 +626,7 @@
         }
 
        
-        const BITE_WINDOW_SECONDS = 1.5;
+        let BITE_WINDOW_SECONDS = 1.5;
         const biteMark = document.getElementById('bite');
        
         let fishing = false, biteTimer = null, missTimer = null;
@@ -590,12 +677,13 @@
         }
 
         const LINE_SPEED = 250;
-        let pos = 0, zoneStart = 0, loop, active = false, startTime = 0;
+                let pos = 0, zoneStart = 0, loop, active = false, startTime = 0, zoneWidth = 60;
 
         function start() {
             pos = 0;
             active = true;
-            zoneStart = Math.floor(Math.random() * 200) + 40;
+            zoneStart = 40 + Math.floor(Math.random() * (260 - zoneWidth));
+            zone.style.width = zoneWidth + 'px';
             zone.style.left = zoneStart + 'px';
             line.style.transform = 'translateX(0px)';
             msg.textContent = 'Click anywhere to catch!';
@@ -624,7 +712,7 @@
             if (catchCloseTimer) { closeCatch(); return; }
             if (!active) return;
             pos = Math.min((performance.now() - startTime) / 1000 * LINE_SPEED, 296);
-            end(pos >= zoneStart && pos <= zoneStart + 60);
+            end(pos >= zoneStart && pos <= zoneStart + zoneWidth);
         }
 
         function end(win) {
@@ -738,6 +826,7 @@
             fishImg.src = data.image;
             fishImg.alt = data.fish;
             fishImg.style.display = 'block';
+            if (gear) gear.bananas = data.bananas;
             bananaDisplay.textContent = 'bananas: ' + data.bananas;
             popup.showModal();
             catchCloseTimer = setTimeout(closeCatch, CATCH_SHOW_SECONDS * 1000);
@@ -790,6 +879,8 @@
                 document.getElementById('my-label').textContent = data.label;
                 showAccount(data.name);
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
+                shopCatalog = data.shop;
+                if (!data.name) document.getElementById('shop-guest').style.display = 'block';
                 // draws everyone who is already online
                 for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label);
                 
@@ -814,6 +905,7 @@
                 const o = others[data.id];
                 o.tip = aimAt(o.img, o.tips, data.x);
                 animateCast(o.line, o.bobber, o.tip, data.x, data.y);
+                if (data.bobber) o.bobber.style.backgroundImage = `url('${data.bobber}')`;
             } else if (data.type === 'other_catch' && others[data.id]) {
                 const o = others[data.id];
                 o.catchTag.textContent = data.rarity + ' ' + data.fish;
@@ -840,6 +932,15 @@
                 o.hooked.remove();
                 clearTimeout(o.catchTimer);
                 delete others[data.id];
+            } else if (data.type === 'gear') {
+                applyGear(data);
+            } else if (data.type === 'bought') {
+                justBought = data.id;
+                const b = shopCatalog.bobbers.find(x => x.id === data.id);
+                document.getElementById('equip-text').textContent = 'You bought the ' + b.name + '! Equip it now?';
+                document.getElementById('equip-confirm').showModal();
+            } else if (data.type === 'shop_error') {
+                document.getElementById('shop-error').textContent = data.message;
             }
         };
         const RARITY_COLORS = {
@@ -950,6 +1051,115 @@
             }
         }
 
+                
+        let shopCatalog = null, gear = null, justBought = null;
+        const shopWindow = document.getElementById('shop-window');
+
+        function openShop() {
+            document.getElementById('shop-error').textContent = '';
+            renderShop();
+            shopWindow.showModal();
+        }
+
+        function closeShop() {
+            shopWindow.close();
+        }
+
+       
+        function shopButton(text, disabled, onClick) {
+            const button = document.createElement('button');
+            button.textContent = text;
+            button.disabled = disabled;
+            button.onclick = onClick;
+            return button;
+        }
+
+
+        function renderShop() {
+            if (!shopCatalog || !gear) return;
+            document.getElementById('shop-bananas').textContent = 'bananas: ' + gear.bananas.toLocaleString();
+
+            // Claude: Left side: every bobber with Buy, Equip or Equipped.
+            const bobberList = document.getElementById('shop-bobbers');
+            bobberList.textContent = '';
+            for (const b of shopCatalog.bobbers) {
+                const row = document.createElement('div');
+                row.className = 'shop-item';
+                const img = document.createElement('img');
+                img.src = b.image;
+                img.alt = b.name;
+                const info = document.createElement('div');
+                info.className = 'shop-info';
+                const name = document.createElement('div');
+                name.className = 'shop-name';
+                name.textContent = b.name;
+                const luck = document.createElement('div');
+                luck.textContent = 'Luck x' + b.luck;
+                info.append(name, luck);
+                let button;
+                if (gear.bobber === b.id) {
+                    button = shopButton('Equipped', true);
+                } else if (gear.bobbers.includes(b.id)) {
+                    button = shopButton('Equip', false, () => send({ type: 'equip_bobber', id: b.id }));
+                } else {
+                    button = shopButton('Buy (' + b.price.toLocaleString() + ')', gear.bananas < b.price,
+                        () => send({ type: 'buy_bobber', id: b.id }));
+                }
+                row.append(img, info, button);
+                bobberList.append(row);
+            }
+
+
+            const rod = shopCatalog.rods.find(r => r.id === gear.rod) || shopCatalog.rods[0];
+            const rodBox = document.getElementById('shop-rod');
+            rodBox.textContent = '';
+            const rodImg = document.createElement('img');
+            rodImg.className = 'rod-picture';
+            rodImg.src = rod.image;
+            rodImg.alt = rod.name;
+            const rodName = document.createElement('div');
+            rodName.className = 'rod-name';
+            rodName.textContent = rod.name;
+            rodBox.append(rodImg, rodName);
+            for (const [stat, up] of Object.entries(rod.upgrades)) {
+                const level = gear.levels[stat] || 0;
+                const max = up.costs.length;
+                const row = document.createElement('div');
+                row.className = 'shop-item';
+                const info = document.createElement('div');
+                info.className = 'shop-info';
+                const name = document.createElement('div');
+                name.className = 'shop-name';
+                name.textContent = up.name + ' (Lv ' + level + '/' + max + ')';
+                const desc = document.createElement('div');
+                desc.textContent = up.desc;
+                const effect = document.createElement('div');
+                effect.textContent = level < max ? up.labels[level] + ' → ' + up.labels[level + 1] : up.labels[level];
+                info.append(name, desc, effect);
+                const button = level >= max
+                    ? shopButton('MAX', true)
+                    : shopButton('Upgrade (' + up.costs[level].toLocaleString() + ')', gear.bananas < up.costs[level],
+                        () => send({ type: 'buy_upgrade', stat }));
+                row.append(info, button);
+                rodBox.append(row);
+            }
+        }
+
+        
+        function applyGear(data) {
+            gear = data;
+            bananaDisplay.textContent = 'bananas: ' + data.bananas;
+            zoneWidth = data.zoneWidth;
+            BITE_WINDOW_SECONDS = data.biteWindow;
+            const bobberInfo = shopCatalog && shopCatalog.bobbers.find(b => b.id === data.bobber);
+            if (bobberInfo) bobber.style.backgroundImage = `url('${bobberInfo.image}')`;
+            if (shopWindow.open) renderShop();
+        }
+
+        function equipJustBought() {
+            if (justBought) send({ type: 'equip_bobber', id: justBought });
+            document.getElementById('equip-confirm').close();
+        }
 
 
         const BACKGROUNDS = {

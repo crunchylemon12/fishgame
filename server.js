@@ -34,23 +34,25 @@ const wss = new WebSocketServer({ server, maxPayload: 1024 });
 // Claude: The id is how catches are saved in the database, so give each fish its own and never change it once people have caught it
 // Claude: (renaming the fish is fine). Use only letters, numbers and _ in ids: no dots or $.
 // Claude: The Critterpedia lists fish in the same order as here.
+// Claude: luckPower is how strongly a bobber's luck boosts that rarity: its weight is multiplied by luck to that power.
+// Claude: So with a 2x luck bobber, Uncommon is x2, Rare x4, Epic x8 and Legendary x16 (before the odds are re-totaled).
 const rarities = [
-    { name: 'Common', weight: 64, fish: [
+    { name: 'Common', weight: 64, luckPower: 0, fish: [
         { id: 'smbass', name: 'Smallmouth Bass', bananas: 2, image: 'fish/1_smbass.png' },
         { id: 'btrout', name: 'Brown Trout', bananas: 3, image: 'fish/1_btrout.png' }
     ] },
-    { name: 'Uncommon', weight: 25, fish: [
-        { id: 'carp', name: 'Carp', bananas: 2, image: 'fish/2_carp.png' },
-        { id: 'rtrout', name: 'Rainbow Trout', bananas: 5, image: 'fish/2_rtrout.png' }
+    { name: 'Uncommon', weight: 25, luckPower: 1, fish: [
+        { id: 'carp', name: 'Carp', bananas: 5, image: 'fish/2_carp.png' },
+        { id: 'rtrout', name: 'Rainbow Trout', bananas: 8, image: 'fish/2_rtrout.png' }
     ] },
-    { name: 'Rare', weight: 10, fish: [
-        { id: 'eel', name: 'Eel', bananas: 12, image: 'fish/3_eel.png' }
+    { name: 'Rare', weight: 10, luckPower: 2, fish: [
+        { id: 'eel', name: 'Eel', bananas: 15, image: 'fish/3_eel.png' }
     ] },
-    { name: 'Epic', weight: 0.95, fish: [
-        { id: 'catfish', name: 'Catfish', bananas: 20, image: 'fish/4_catfish.png' }
+    { name: 'Epic', weight: 0.95, luckPower: 3, fish: [
+        { id: 'catfish', name: 'Catfish', bananas: 70, image: 'fish/4_catfish.png' }
     ] },
-    { name: 'Legendary', weight: 0.05, fish: [
-        { id: 'sturgeon', name: 'Sturgeon', bananas: 500, image: 'fish/5_sturgeon.png' }
+    { name: 'Legendary', weight: 0.05, luckPower: 4, fish: [
+        { id: 'sturgeon', name: 'Sturgeon', bananas: 600, image: 'fish/5_sturgeon.png' }
     ] }
 ];
 
@@ -66,8 +68,12 @@ function pickWeighted(items) {
 }
 
 // Claude: Rarity first, then any fish in it with equal chances. Rarities with no fish listed are skipped.
-function pickFish() {
-    const rarity = pickWeighted(rarities.filter(r => r.fish.length > 0));
+// Claude: luck comes from the equipped bobber (1 = no boost).
+function pickFish(luck = 1) {
+    const choices = rarities
+        .filter(r => r.fish.length > 0)
+        .map(r => ({ rarity: r, weight: r.weight * Math.pow(luck, r.luckPower || 0) }));
+    const rarity = pickWeighted(choices).rarity;
     const fish = rarity.fish[Math.floor(Math.random() * rarity.fish.length)];
     return { id: fish.id, rarity: rarity.name, bananas: fish.bananas, name: fish.name, image: fish.image };
 }
@@ -77,6 +83,61 @@ const critterpedia = rarities.map(r => ({
     rarity: r.name,
     fish: r.fish.map(f => ({ id: f.id, name: f.name, bananas: f.bananas, image: f.image }))
 }));
+
+
+// Claude: ── Shop ──────────────────────────────────────────────────────────────────────
+// Claude: Everything about prices and effects lives here on the server. The page only shows these numbers;
+// Claude: every purchase is checked and paid for here, so editing the page can't give anyone free items.
+
+// Claude: Bobbers are shared by every rod. luck boosts rarer fish (see luckPower above). The first one is free and everyone owns it.
+// Claude: To add a bobber, add a line with a new id. Never change an id once people have bought it.
+const BOBBERS = [
+    { id: 'red',     name: 'Red Bobber',     price: 0,      luck: 1,    image: 'items/bobbers/bobber1.png' },
+    { id: 'green',   name: 'Green Bobber',   price: 1500,   luck: 1.15, image: 'items/bobbers/bobber2.png' },
+    { id: 'yellow',  name: 'Yellow Bobber',  price: 3500,   luck: 1.3,  image: 'items/bobbers/bobber3.png' },
+    { id: 'purple',  name: 'Purple Bobber',  price: 8000,   luck: 1.5,  image: 'items/bobbers/bobber4.png' },
+    { id: 'golden',  name: 'Golden Bobber',  price: 22000,  luck: 1.75, image: 'items/bobbers/bobber5.png' },
+    { id: 'diamond', name: 'Diamond Bobber', price: 60000,  luck: 2.05, image: 'items/bobbers/bobber6.png' },
+    { id: 'galaxy',  name: 'Galaxy Bobber',  price: 185000, luck: 2.4,  image: 'items/bobbers/bobber7.png' }
+];
+
+// Claude: Rods, each with its own upgrades. Upgrade levels are saved separately for each rod.
+// Claude: values[level] is the effect at that level (level 0 = not upgraded); costs[level] is the price of the next level.
+// Claude: wait: [shortest, longest] wait for a bite, in seconds. Each bite comes at a random time between the two.
+// Claude: bar: width of the green zone in the minigame, in pixels (the bar is 300 wide).
+// Claude: window: seconds you have to tap after the ! appears.
+// Claude: labels[level] is how each level's effect is written in the shop.
+// Claude: The Basic Rod is the beginner rod: its upgrades are cheap but small. Better rods can have bigger ones.
+const RODS = [
+    { id: 'basic', name: 'Basic Rod', image: 'items/rods/rod1.png', upgrades: {
+        wait:   { name: 'Faster Bites', desc: 'Fish bite sooner',
+                  values: [[5, 25], [4.8, 23.8], [4.6, 22.6], [4.4, 21.4], [4.2, 20.2], [4, 19]],
+                  labels: ['5-25s (avg 15s)', '4.8-23.8s (avg 14.3s)', '4.6-22.6s (avg 13.6s)',
+                           '4.4-21.4s (avg 12.9s)', '4.2-20.2s (avg 12.2s)', '4-19s (avg 11.5s)'],
+                  costs: [400, 700, 1000, 1500, 2000] },
+        bar:    { name: 'Bigger Catch Zone', desc: 'Wider green zone in the minigame',
+                  values: [60, 64, 68, 72, 76, 80],
+                  labels: ['60 wide', '64 wide', '68 wide', '72 wide', '76 wide', '80 wide'],
+                  costs: [200, 350, 800, 1200, 1500] },
+        window: { name: 'Quick Reflexes', desc: 'More time to tap after the !',
+                  values: [1.5, 1.7, 1.9, 2.1, 2.3, 2.5],
+                  labels: ['1.5s', '1.7s', '1.9s', '2.1s', '2.3s', '2.5s'],
+                  costs: [50, 100, 250, 500, 700] }
+    } }
+];
+
+// Claude: Sent to every player so the shop window can list items, prices and effects.
+const shopCatalog = { bobbers: BOBBERS, rods: RODS };
+
+// Claude: Reads a player's items from their database record, filling in the free starter items and ignoring anything unknown.
+function gearFrom(record) {
+    const owned = Array.isArray(record && record.bobbers) ? record.bobbers.filter(id => BOBBERS.some(b => b.id === id)) : [];
+    if (!owned.includes(BOBBERS[0].id)) owned.unshift(BOBBERS[0].id);
+    const bobber = record && owned.includes(record.bobber) ? record.bobber : BOBBERS[0].id;
+    const rod = record && RODS.some(r => r.id === record.rod) ? record.rod : RODS[0].id;
+    const rods = record && record.rods && typeof record.rods === 'object' ? record.rods : {};
+    return { bobbers: owned, bobber, rod, rods };
+}
 
 // Claude: Reads one cookie from a request. Cookies arrive as a single "a=1; b=2" string.
 function getCookie(req, name) {
@@ -284,10 +345,9 @@ const CAST_COOLDOWN_MS = 300;         // fastest allowed recast
 const GAME_WIDTH = 880, GAME_HEIGHT = 520;
 
 // Claude: The server decides when fish bite, so players can't shorten the wait by editing the page.
-const BITE_MIN_MS = 5000;
-const BITE_MAX_MS = 25000;
-// Claude: How long after a bite a catch still counts: the 1.5s to tap the !, about 1.2s for the bar, plus time for slow connections.
-const CATCH_WINDOW_MS = 6000;
+// Claude: How long after a bite a catch still counts: the time to tap the ! (from the Quick Reflexes upgrade),
+// Claude: plus this much for the minigame bar (about 1.2s) and slow connections.
+const CATCH_EXTRA_MS = 4500;
 
 // Claude: Limits per IP address. People on the same Wi-Fi share one address, so these are generous.
 const MAX_CONNECTIONS_PER_IP = 10;        // open at the same time
@@ -377,8 +437,38 @@ wss.on('connection', (ws, req) => {
     let bananas = 0;
     // Claude: How many of each fish this player has caught, by fish id. Saved for Discord users; guests lose it when they leave.
     let catches = {};
+    // Claude: Owned bobbers, the equipped bobber and rod, and upgrade levels. Saved for Discord users; guests lose it when they leave.
+    let gear = gearFrom(null);
     // Claude: True between a cast and a catch, so each cast can only catch one fish.
     let casting = false;
+
+    // Claude: Helpers for this player's equipped items and upgrade levels.
+    const equippedBobber = () => BOBBERS.find(b => b.id === gear.bobber) || BOBBERS[0];
+    const equippedRod = () => RODS.find(r => r.id === gear.rod) || RODS[0];
+    const levelOf = stat => {
+        const rod = equippedRod();
+        const level = Number((gear.rods[rod.id] || {})[stat]) || 0;
+        return Math.max(0, Math.min(level, rod.upgrades[stat].costs.length));
+    };
+    const upgradeValue = stat => equippedRod().upgrades[stat].values[levelOf(stat)];
+    // Claude: Everything the page needs to show the shop and play with the right upgrades.
+    const sendGear = () => ws.send(JSON.stringify({
+        type: 'gear', bananas,
+        bobbers: gear.bobbers, bobber: gear.bobber, rod: gear.rod,
+        levels: { wait: levelOf('wait'), bar: levelOf('bar'), window: levelOf('window') },
+        zoneWidth: upgradeValue('bar'),
+        biteWindow: upgradeValue('window')
+    }));
+    const shopError = message => ws.send(JSON.stringify({ type: 'shop_error', message }));
+    // Claude: After a purchase is refused, reloads the real numbers from the database so the page shows the truth.
+    const reloadUser = async userId => {
+        const fresh = await usersDb.findOne({ _id: userId });
+        if (fresh) {
+            bananas = fresh.bananas;
+            gear = gearFrom(fresh);
+        }
+    };
+
     // Claude: For the spam limits: messages in the current second, and when this player last cast.
     let windowStart = 0, messageCount = 0, lastCastAt = 0;
     // Claude: The timer for this player's next bite, and when the last bite happened (0 = no bite right now).
@@ -401,6 +491,7 @@ wss.on('connection', (ws, req) => {
             if (user) {
                 bananas = user.bananas;
                 catches = user.catches || {};
+                gear = gearFrom(user);
                 // Claude: Same Discord account already playing somewhere else: disconnect that one.
                 const old = onlineUsers.get(user._id);
                 if (old && old.ws !== ws) kickConnection(old);
@@ -415,8 +506,10 @@ wss.on('connection', (ws, req) => {
                 label,
                 bananas,
                 critterpedia,
-                catches
+                catches,
+                shop: shopCatalog
             }));
+            sendGear();
             // Claude: The label is stored with the spot, so players who join later get everyone's names in their init message.
             players[id] = { spot, label };
             broadcast({ type: 'spawn', id, spot, label }, ws);
@@ -435,9 +528,14 @@ wss.on('connection', (ws, req) => {
             biteTimer = setTimeout(() => {
                 biteAt = Date.now();
                 if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'bite' }));
-            }, BITE_MIN_MS + Math.random() * (BITE_MAX_MS - BITE_MIN_MS));
+            }, (() => {
+                // Claude: A random wait between the shortest and longest for this player's Faster Bites level.
+                const [shortest, longest] = upgradeValue('wait');
+                return (shortest + Math.random() * (longest - shortest)) * 1000;
+            })());
             // Claude: Only the fields the game uses are sent on, so nobody can slip in anything else.
-            broadcast({ type: 'cast', id, x: Math.round(data.x), y: Math.round(data.y) }, ws);
+            // Claude: The bobber picture comes from the server, so others see the bobber this player really has equipped.
+            broadcast({ type: 'cast', id, x: Math.round(data.x), y: Math.round(data.y), bobber: equippedBobber().image }, ws);
             return;
         }
 
@@ -451,10 +549,10 @@ wss.on('connection', (ws, req) => {
 
         if (data.type === 'catch') {
             // Claude: Only counts if a fish actually bit, and only shortly after the bite.
-            if (!casting || !biteAt || now - biteAt > CATCH_WINDOW_MS) return;
+            if (!casting || !biteAt || now - biteAt > upgradeValue('window') * 1000 + CATCH_EXTRA_MS) return;
             biteAt = 0;
             casting = false;
-            const fish = pickFish();
+            const fish = pickFish(equippedBobber().luck);
             if (user) {
                 try {
                     // Claude: $inc adds to the saved total, so two open tabs (or the Discord bot) can't overwrite each other's bananas.
@@ -479,6 +577,93 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'caught', fishId: fish.id, count: catches[fish.id] || 1, rarity: fish.rarity, fish: fish.name, image: fish.image, earned: fish.bananas, bananas }));
             // Claude: Tells everyone else what was caught, so it can show above this player's name.
             broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name, image: fish.image }, ws);
+            return;
+        }
+
+        if (data.type === 'buy_bobber') {
+            const item = BOBBERS.find(b => b.id === data.id);
+            if (!item) return;
+            if (gear.bobbers.includes(item.id)) return shopError('You already have that bobber.');
+            if (user) {
+                try {
+                    // Claude: Only goes through if they really have enough bananas and don't own it yet, checked inside the database,
+                    // Claude: so double-clicking or two tabs can't buy it twice or spend bananas they don't have.
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id, bananas: { $gte: item.price }, bobbers: { $ne: item.id } },
+                        { $inc: { bananas: -item.price }, $addToSet: { bobbers: item.id } },
+                        { returnDocument: 'after' }
+                    );
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        sendGear();
+                        return shopError('Not enough bananas.');
+                    }
+                    bananas = updated.bananas;
+                    gear = gearFrom(updated);
+                } catch (err) {
+                    console.error('Buying a bobber failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            } else {
+                if (bananas < item.price) return shopError('Not enough bananas.');
+                bananas -= item.price;
+                gear.bobbers.push(item.id);
+            }
+            sendGear();
+            ws.send(JSON.stringify({ type: 'bought', kind: 'bobber', id: item.id }));
+            return;
+        }
+
+        if (data.type === 'equip_bobber') {
+            if (!gear.bobbers.includes(data.id)) return;
+            if (user) {
+                try {
+                    await usersDb.updateOne({ _id: user._id }, { $set: { bobber: data.id } });
+                } catch (err) {
+                    console.error('Equipping a bobber failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            }
+            gear.bobber = data.id;
+            sendGear();
+            return;
+        }
+
+        if (data.type === 'buy_upgrade') {
+            const rod = equippedRod();
+            // Claude: hasOwn stops names like "__proto__" from being treated as an upgrade.
+            if (typeof data.stat !== 'string' || !Object.hasOwn(rod.upgrades, data.stat)) return;
+            const upgrade = rod.upgrades[data.stat];
+            const level = levelOf(data.stat);
+            if (level >= upgrade.costs.length) return shopError('That upgrade is already maxed.');
+            const cost = upgrade.costs[level];
+            if (user) {
+                const field = 'rods.' + rod.id + '.' + data.stat;
+                try {
+                    // Claude: Only goes through if they have enough bananas and are still at the level the price was for,
+                    // Claude: so a double-click can't buy two levels for the price of one.
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id, bananas: { $gte: cost }, [field]: level === 0 ? { $in: [null, 0] } : level },
+                        { $inc: { bananas: -cost, [field]: 1 } },
+                        { returnDocument: 'after' }
+                    );
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        sendGear();
+                        return shopError('Not enough bananas.');
+                    }
+                    bananas = updated.bananas;
+                    gear = gearFrom(updated);
+                } catch (err) {
+                    console.error('Buying an upgrade failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            } else {
+                if (bananas < cost) return shopError('Not enough bananas.');
+                bananas -= cost;
+                gear.rods[rod.id] = { ...gear.rods[rod.id], [data.stat]: level + 1 };
+            }
+            sendGear();
             return;
         }
 
