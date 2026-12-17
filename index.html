@@ -82,6 +82,12 @@
         }
         #top-left {
             left: 10px;
+            /* Claude: The empty space in this box lets clicks through to the shop behind it; only the text and buttons catch clicks. */
+            pointer-events: none;
+        }
+        #top-left > * {
+            width: fit-content;
+            pointer-events: auto;
         }
         #bananas {
             right: 10px;
@@ -373,6 +379,64 @@
         .guest-warning a { color: red; }
         /* shop ends here */
 
+        .held-rod {
+            position: absolute;
+            display: none;
+            pointer-events: none;
+        }
+
+        /* Claude: The Awards button, under the Critterpedia button. */
+        #awards-btn {
+            display: block;
+            width: 64px;
+            height: 64px;
+            margin-top: 4px;
+            padding: 0;
+            border: none;
+            background: url('icons/icon_awards.png') no-repeat center/contain;
+            cursor: pointer;
+        }
+        @media (hover: hover) {
+            #awards-btn:hover {
+                background-image: url('icons/icon_awards_hl.png');
+            }
+        }
+        /* Claude: The Awards window. */
+        #awards-window {
+            width: min(520px, 92vw);
+            max-height: 85vh;
+            padding: 0;
+            border: 3px solid black;
+            border-radius: 12px;
+            background: #fdf6dc;
+            overflow-y: auto;
+        }
+        #awards-window::backdrop { background: rgba(0, 0, 0, 0.4); }
+        .awards-inner { padding: 16px 20px; }
+        .awards-inner h2 { margin: 0 0 8px; text-align: center; }
+        .award-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: white;
+            border: 2px solid black;
+            border-radius: 8px;
+            padding: 8px 10px;
+            margin-bottom: 8px;
+        }
+        .award-row.done { opacity: 0.6; }
+        .award-info { flex: 1; }
+        .award-name { font-weight: bold; }
+        .award-row button {
+            font: inherit;
+            padding: 4px 12px;
+            border: 2px solid black;
+            border-radius: 8px;
+            background: #fdf6dc;
+            cursor: pointer;
+        }
+        .award-status { font-weight: bold; white-space: nowrap; }
+
     </style>
 
 </head>
@@ -385,12 +449,14 @@
         <img id="hooked-fish" alt="">
         <div id="bobber"></div>
         <div id="bite">!</div>
+        <img id="my-rod" class="held-rod" alt="">
         <img id="player" src="player.png" alt="Player" style="display: none">
         <div id="my-label" class="name-label"></div>
         <div id="top-left">
             <div id="account"><a href="/login">Log in with Discord to save progress!</a></div>
             <div id="clock"></div>
             <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
+            <button id="awards-btn" title="Awards" onpointerdown="event.stopPropagation()" onclick="openAwards()"></button>
 
         </div>
         <div id="bananas">bananas: 0</div>
@@ -450,6 +516,15 @@
     </dialog>
 
 
+    <dialog id="awards-window" onpointerdown="if (event.target === this) closeAwards()">
+        <div class="awards-inner">
+            <button class="shop-close" onclick="closeAwards()">✕</button>
+            <h2>Awards</h2>
+            <p id="awards-guest" class="guest-warning"><a href="/login">Log in to Discord</a> to save your progress!</p>
+            <div id="awards-list"></div>
+        </div>
+    </dialog>
+
     <dialog id="equip-confirm">
         <p id="equip-text"></p>
         <button onclick="equipJustBought()">Equip now</button>
@@ -483,21 +558,49 @@
 
         let rodTip = { x: 0, y: 0 };
 
-        function tipsFor(px, py) {
+               
+        // Claude: Where the hands are in player.png (in the picture's own pixels), and how wide the player is drawn.
+        const PLAYER_IMG_WIDTH = 260, PLAYER_SIZE = 160;
+        const PLAYER_HANDS = { x: 204, y: 265 };
+
+     
+        function rodById(id) {
+            return shopCatalog.rods.find(r => r.id === id) || shopCatalog.rods[0];
+        }
+
+      
+        function tipsFor(px, py, rod) {
+            const scale = PLAYER_SIZE / PLAYER_IMG_WIDTH;
+            const handX = px - 40 + PLAYER_HANDS.x * scale;
+            const handY = py - 85 + PLAYER_HANDS.y * scale;
+            const rodScale = rod.held.size / rod.held.width;
+            const rodLeft = handX - rod.held.handle[0] * rodScale;
+            const rodTop = handY - rod.held.handle[1] * rodScale;
             const centerX = px + 40;
-            const right = { x: px + 85, y: py - 65 };
-            return { centerX, right, left: { x: 2 * centerX - right.x, y: right.y } };
+            const right = { x: rodLeft + rod.held.tip[0] * rodScale, y: rodTop + rod.held.tip[1] * rodScale };
+            return { centerX, right, left: { x: 2 * centerX - right.x, y: right.y }, rodLeft, rodTop };
+        }
+
+     
+        function placeRod(el, tips, rod) {
+            el.src = rod.held.image;
+            el.style.width = rod.held.size + 'px';
+            el.style.left = tips.rodLeft + 'px';
+            el.style.top = tips.rodTop + 'px';
+            el.style.transformOrigin = (tips.centerX - tips.rodLeft) + 'px 50%';
+            el.style.display = 'block';
         }
 
         //turns player
         function aimAt(img, tips, x) {
             const facingLeft = x < tips.centerX;
             img.style.transform = facingLeft ? 'scaleX(-1)' : '';
+            if (img._rod) img._rod.style.transform = facingLeft ? 'scaleX(-1)' : '';
             return facingLeft ? tips.left : tips.right;
         }
         let myTips = null;
 
-        function spawnPlayer(spotIndex) {
+        function spawnPlayer(spotIndex, rodId) {
             const spot = spawnPoints[spotIndex];
             const px = spot.x * game.clientWidth;
             const py = spot.y * game.clientHeight;
@@ -505,7 +608,11 @@
             player.style.left = (px - 40) + 'px';
             player.style.top = (py - 85) + 'px';
 
-            myTips = tipsFor(px, py);
+            const rod = rodById(rodId);
+            myTips = tipsFor(px, py, rod);
+            const myRod = document.getElementById('my-rod');
+            placeRod(myRod, myTips, rod);
+            player._rod = myRod;
             rodTip = myTips.right;
             player.style.display = 'block';
             const myLabel = document.getElementById('my-label');
@@ -575,7 +682,13 @@
 
         // sound handling
         const SOUND_VOLUME = 0.6;
-        const SOUND_FILES = { cast: 'cast.mp3', bite: 'bite.mp3' };
+        const SOUND_FILES = {
+            cast: 'sounds/cast.mp3',
+            bite: 'sounds/bite.mp3',
+            buy: 'sounds/buy.mp3',
+            shop: 'sounds/shop.mp3',
+            critterpedia: 'sounds/critterpedia.mp3'
+        };
 
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
         const soundBuffers = {};
@@ -677,13 +790,15 @@
         }
 
         const LINE_SPEED = 250;
-                let pos = 0, zoneStart = 0, loop, active = false, startTime = 0, zoneWidth = 60;
+        const ZONE_MIN = 0.85, ZONE_MAX = 1.15;   // catch zone random adjustments
+        let pos = 0, zoneStart = 0, loop, active = false, startTime = 0, zoneWidth = 60, roundWidth = 60;
 
         function start() {
             pos = 0;
             active = true;
-            zoneStart = 40 + Math.floor(Math.random() * (260 - zoneWidth));
-            zone.style.width = zoneWidth + 'px';
+            roundWidth = Math.round(zoneWidth * (ZONE_MIN + Math.random() * (ZONE_MAX - ZONE_MIN)));
+            zoneStart = 40 + Math.floor(Math.random() * (260 - roundWidth));
+            zone.style.width = roundWidth + 'px';
             zone.style.left = zoneStart + 'px';
             line.style.transform = 'translateX(0px)';
             msg.textContent = 'Click anywhere to catch!';
@@ -712,7 +827,7 @@
             if (catchCloseTimer) { closeCatch(); return; }
             if (!active) return;
             pos = Math.min((performance.now() - startTime) / 1000 * LINE_SPEED, 296);
-            end(pos >= zoneStart && pos <= zoneStart + zoneWidth);
+            end(pos >= zoneStart && pos <= zoneStart + roundWidth);
         }
 
         function end(win) {
@@ -872,20 +987,21 @@
             const data = JSON.parse(e.data);
             if (data.type === 'init') {
                 myId = data.id;
+                shopCatalog = data.shop;
                 pediaData = data.critterpedia;
                 myCatches = data.catches || {};
                 if (!data.name) document.getElementById('pedia-guest').style.display = 'block';
-                spawnPlayer(data.spot);
+                spawnPlayer(data.spot, data.rod);
                 document.getElementById('my-label').textContent = data.label;
                 showAccount(data.name);
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
-                shopCatalog = data.shop;
                 if (!data.name) document.getElementById('shop-guest').style.display = 'block';
+                if (!data.name) document.getElementById('awards-guest').style.display = 'block';
                 // draws everyone who is already online
-                for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label);
+                for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label, data.players[id].rod);
                 
             } else if (data.type === 'spawn') {
-                addOther(data.id, data.spot, data.label);
+                addOther(data.id, data.spot, data.label, data.rod);
             } else if (data.type === 'caught') {
                 myCatches[data.fishId] = data.count;
                 if (pedia.open) renderPedia();
@@ -925,6 +1041,7 @@
                 // remove player who goes offline
                 const o = others[data.id];
                 o.img.remove();
+                o.rodEl.remove();
                 o.bobber.remove();
                 o.line.remove();
                 o.nameTag.remove();
@@ -935,12 +1052,18 @@
             } else if (data.type === 'gear') {
                 applyGear(data);
             } else if (data.type === 'bought') {
+                playSound('buy');
                 justBought = data.id;
                 const b = shopCatalog.bobbers.find(x => x.id === data.id);
                 document.getElementById('equip-text').textContent = 'You bought the ' + b.name + '! Equip it now?';
                 document.getElementById('equip-confirm').showModal();
             } else if (data.type === 'shop_error') {
                 document.getElementById('shop-error').textContent = data.message;
+            } else if (data.type === 'awards') {
+                awardsData = data.awards;
+                if (awardsWindow.open) renderAwards();
+            } else if (data.type === 'award_claimed') {
+                playSound('buy');
             }
         };
         const RARITY_COLORS = {
@@ -952,15 +1075,23 @@
         };
         const CATCH_LABEL_SECONDS = 5; // other players catch label above their names
 
-        function addOther(id, spotIndex, label) {
+        function addOther(id, spotIndex, label, rodId) {
             const px = spawnPoints[spotIndex].x * game.clientWidth;
             const py = spawnPoints[spotIndex].y * game.clientHeight;
+            const rod = rodById(rodId);
+            const tips = tipsFor(px, py, rod);
+            const rodEl = document.createElement('img');
+            rodEl.className = 'held-rod';
+            game.appendChild(rodEl);
+            placeRod(rodEl, tips, rod);
             const img = document.createElement('img');
             img.src = 'player.png';
             img.className = 'other-player';
             img.style.left = (px - 40) + 'px';
             img.style.top = (py - 85) + 'px';
             game.appendChild(img);
+            // Claude: Lets aimAt flip their rod together with them.
+            img._rod = rodEl;
 
             // other players hooked fish
             const hooked = document.createElement('img');
@@ -971,7 +1102,6 @@
             b.className = 'other-bobber';
             game.appendChild(b);
 
-            const tips = tipsFor(px, py);
             const l = document.createElementNS('http://www.w3.org/2000/svg', 'path');
             l.setAttribute('stroke', 'black');
             l.setAttribute('stroke-width', '2');
@@ -989,7 +1119,7 @@
             catchTag.style.left = (px + 40) + 'px';
             catchTag.style.top = (py - 85) + 'px';
             game.appendChild(catchTag);
-            others[id] = { img, bobber: b, line: l, tips, tip: null, hooked, nameTag, catchTag, catchTimer: null };
+            others[id] = { img, bobber: b, line: l, tips, tip: null, hooked, nameTag, catchTag, catchTimer: null, rodEl };
         }
 
         function showAccount(name) {
@@ -1008,6 +1138,9 @@
         const pedia = document.getElementById('pedia');
 
         function openPedia() {
+            playSound('critterpedia');
+            // Claude: Tells the server, for the "Open the Critterpedia" award.
+            send({ type: 'opened_pedia' });
             renderPedia();
             pedia.showModal();
         }
@@ -1056,6 +1189,7 @@
         const shopWindow = document.getElementById('shop-window');
 
         function openShop() {
+            playSound('shop');
             document.getElementById('shop-error').textContent = '';
             renderShop();
             shopWindow.showModal();
@@ -1147,6 +1281,9 @@
 
         
         function applyGear(data) {
+            if (gear && Object.keys(data.levels).some(stat => data.levels[stat] > (gear.levels[stat] || 0))) {
+                playSound('buy');
+            }
             gear = data;
             bananaDisplay.textContent = 'bananas: ' + data.bananas;
             zoneWidth = data.zoneWidth;
@@ -1159,6 +1296,54 @@
         function equipJustBought() {
             if (justBought) send({ type: 'equip_bobber', id: justBought });
             document.getElementById('equip-confirm').close();
+        }
+
+        // Claude: Every award with your progress, as the server last sent it.
+        let awardsData = [];
+        const awardsWindow = document.getElementById('awards-window');
+
+        function openAwards() {
+            renderAwards();
+            awardsWindow.showModal();
+        }
+
+        function closeAwards() {
+            awardsWindow.close();
+        }
+
+        // Claude: One row per award: its progress, a Collect button when it's done, or Completed once collected.
+        function renderAwards() {
+            const list = document.getElementById('awards-list');
+            list.textContent = '';
+            for (const a of awardsData) {
+                const row = document.createElement('div');
+                row.className = a.claimed ? 'award-row done' : 'award-row';
+                const info = document.createElement('div');
+                info.className = 'award-info';
+                const name = document.createElement('div');
+                name.className = 'award-name';
+                name.textContent = a.name;
+                const reward = document.createElement('div');
+                reward.textContent = '+' + a.reward + ' bananas';
+                info.append(name, reward);
+                let right;
+                if (a.claimed) {
+                    right = document.createElement('div');
+                    right.className = 'award-status';
+                    right.textContent = 'Completed';
+                } else if (a.progress >= a.goal) {
+                    right = document.createElement('button');
+                    right.textContent = 'Collect';
+                    // Claude: The server checks the goal again before paying, so editing this button does nothing.
+                    right.onclick = () => send({ type: 'claim_award', id: a.id });
+                } else {
+                    right = document.createElement('div');
+                    right.className = 'award-status';
+                    right.textContent = a.progress + '/' + a.goal;
+                }
+                row.append(info, right);
+                list.append(row);
+            }
         }
 
 
@@ -1221,6 +1406,7 @@
         for (const file of Object.values(BACKGROUNDS)) new Image().src = file;
         new Image().src = 'icons/icon_critterpedia_hl.png'
         new Image().src = 'shop_hl.png';
+        new Image().src = 'icons/icon_awards_hl.png';
 
         let currentPhase = null;
         function updateSky() {

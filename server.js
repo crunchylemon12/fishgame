@@ -109,19 +109,21 @@ const BOBBERS = [
 // Claude: labels[level] is how each level's effect is written in the shop.
 // Claude: The Basic Rod is the beginner rod: its upgrades are cheap but small. Better rods can have bigger ones.
 const RODS = [
-    { id: 'basic', name: 'Basic Rod', image: 'items/rods/rod1.png', upgrades: {
-        wait:   { name: 'Faster Bites', desc: 'Fish bite sooner',
+    { id: 'basic', name: 'Basic Rod', image: 'items/rods/rod1.png', 
+        // image for player
+        held: { image: 'items/rods/rod1_p.png', width: 185, size: 150, handle: [27, 151], tip: [113, 9] },
+        upgrades: {
+        wait:   { name: 'Faster Bites', desc: 'Average wait for a bite',
                   values: [[5, 25], [4.8, 23.8], [4.6, 22.6], [4.4, 21.4], [4.2, 20.2], [4, 19]],
-                  labels: ['5-25s (avg 15s)', '4.8-23.8s (avg 14.3s)', '4.6-22.6s (avg 13.6s)',
-                           '4.4-21.4s (avg 12.9s)', '4.2-20.2s (avg 12.2s)', '4-19s (avg 11.5s)'],
+                  labels: ['15s', '14.3s', '13.6s', '12.9s', '12.2s', '11.5s'],
                   costs: [400, 700, 1000, 1500, 2000] },
         bar:    { name: 'Bigger Catch Zone', desc: 'Wider green zone in the minigame',
                   values: [60, 64, 68, 72, 76, 80],
                   labels: ['60 wide', '64 wide', '68 wide', '72 wide', '76 wide', '80 wide'],
                   costs: [200, 350, 800, 1200, 1500] },
         window: { name: 'Quick Reflexes', desc: 'More time to tap after the !',
-                  values: [1.5, 1.7, 1.9, 2.1, 2.3, 2.5],
-                  labels: ['1.5s', '1.7s', '1.9s', '2.1s', '2.3s', '2.5s'],
+                  values: [1.2, 1.4, 1.6, 1.8, 2.0, 2.2],
+                  labels: ['1.2s', '1.4s', '1.6s', '1.8s', '2.0s', '2.2s'],
                   costs: [50, 100, 250, 500, 700] }
     } }
 ];
@@ -137,6 +139,23 @@ function gearFrom(record) {
     const rod = record && RODS.some(r => r.id === record.rod) ? record.rod : RODS[0].id;
     const rods = record && record.rods && typeof record.rods === 'object' ? record.rods : {};
     return { bobbers: owned, bobber, rod, rods };
+}
+
+// Claude: ── Awards ────────────────────────────────────────────────────────────────────
+// Claude: One-time goals. The server works out progress from what it already knows (catches, upgrades),
+// Claude: and pays the reward only once per account, so editing the page can't claim or repeat them.
+// Claude: To add an award, add a line with a new id. Never change an id once people have claimed it.
+// Claude: progress gets this player's stats and returns a number; the award is ready when it reaches goal.
+const AWARDS = [
+    { id: 'first_catch',   name: 'Catch your first fish',      reward: 50,  goal: 1, progress: s => s.fishCaught },
+    { id: 'catch_5',       name: 'Catch 5 fish',               reward: 100, goal: 5, progress: s => s.fishCaught },
+    { id: 'first_upgrade', name: 'Buy your first rod upgrade', reward: 100, goal: 1, progress: s => s.upgradesBought },
+    { id: 'open_pedia',    name: 'Open the Critterpedia',      reward: 25,  goal: 1, progress: s => (s.openedPedia ? 1 : 0) }
+];
+
+// Claude: Adds up every number in an object, ignoring anything that isn't a number.
+function sumOf(obj) {
+    return Object.values(obj || {}).reduce((total, n) => total + (Number(n) || 0), 0);
 }
 
 // Claude: Reads one cookie from a request. Cookies arrive as a single "a=1; b=2" string.
@@ -439,6 +458,9 @@ wss.on('connection', (ws, req) => {
     let catches = {};
     // Claude: Owned bobbers, the equipped bobber and rod, and upgrade levels. Saved for Discord users; guests lose it when they leave.
     let gear = gearFrom(null);
+    // Claude: Awards this player has collected, and whether they've opened the Critterpedia. Saved for Discord users.
+    let claimed = [];
+    let openedPedia = false;
     // Claude: True between a cast and a catch, so each cast can only catch one fish.
     let casting = false;
 
@@ -459,6 +481,24 @@ wss.on('connection', (ws, req) => {
         zoneWidth: upgradeValue('bar'),
         biteWindow: upgradeValue('window')
     }));
+    // Claude: This player's stats for awards, worked out from what the server already has.
+    const awardStats = () => ({
+        fishCaught: sumOf(catches),
+        upgradesBought: Object.values(gear.rods).reduce((total, levels) => total + sumOf(levels), 0),
+        openedPedia
+    });
+    // Claude: Every award with this player's progress, so the page can show progress, Collect or Completed.
+    const sendAwards = () => {
+        const stats = awardStats();
+        ws.send(JSON.stringify({
+            type: 'awards',
+            awards: AWARDS.map(a => ({
+                id: a.id, name: a.name, reward: a.reward, goal: a.goal,
+                progress: Math.min(a.progress(stats), a.goal),
+                claimed: claimed.includes(a.id)
+            }))
+        }));
+    };
     const shopError = message => ws.send(JSON.stringify({ type: 'shop_error', message }));
     // Claude: After a purchase is refused, reloads the real numbers from the database so the page shows the truth.
     const reloadUser = async userId => {
@@ -466,6 +506,9 @@ wss.on('connection', (ws, req) => {
         if (fresh) {
             bananas = fresh.bananas;
             gear = gearFrom(fresh);
+            catches = fresh.catches || {};
+            claimed = Array.isArray(fresh.awards) ? fresh.awards : [];
+            openedPedia = fresh.openedPedia === true;
         }
     };
 
@@ -492,6 +535,8 @@ wss.on('connection', (ws, req) => {
                 bananas = user.bananas;
                 catches = user.catches || {};
                 gear = gearFrom(user);
+                claimed = Array.isArray(user.awards) ? user.awards : [];
+                openedPedia = user.openedPedia === true;
                 // Claude: Same Discord account already playing somewhere else: disconnect that one.
                 const old = onlineUsers.get(user._id);
                 if (old && old.ws !== ws) kickConnection(old);
@@ -502,6 +547,7 @@ wss.on('connection', (ws, req) => {
             const label = user ? user.name : 'Guest ' + id;
             ws.send(JSON.stringify({
                 type: 'init', id, spot, players,
+                rod: gear.rod,
                 name: user ? user.name : null,
                 label,
                 bananas,
@@ -510,9 +556,10 @@ wss.on('connection', (ws, req) => {
                 shop: shopCatalog
             }));
             sendGear();
-            // Claude: The label is stored with the spot, so players who join later get everyone's names in their init message.
-            players[id] = { spot, label };
-            broadcast({ type: 'spawn', id, spot, label }, ws);
+            sendAwards();
+            // Claude: The label and rod are stored with the spot, so players who join later see everyone's names and rods.
+            players[id] = { spot, label, rod: gear.rod };
+            broadcast({ type: 'spawn', id, spot, label, rod: gear.rod }, ws);
             return;
         }
 
@@ -577,6 +624,7 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({ type: 'caught', fishId: fish.id, count: catches[fish.id] || 1, rarity: fish.rarity, fish: fish.name, image: fish.image, earned: fish.bananas, bananas }));
             // Claude: Tells everyone else what was caught, so it can show above this player's name.
             broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name, image: fish.image }, ws);
+            sendAwards();
             return;
         }
 
@@ -664,6 +712,58 @@ wss.on('connection', (ws, req) => {
                 gear.rods[rod.id] = { ...gear.rods[rod.id], [data.stat]: level + 1 };
             }
             sendGear();
+            sendAwards();
+            return;
+        }
+
+        if (data.type === 'opened_pedia') {
+            // Claude: Only recorded once. Worth very little, so it's fine that the page reports it.
+            if (openedPedia) return;
+            openedPedia = true;
+            if (user) {
+                try {
+                    await usersDb.updateOne({ _id: user._id }, { $set: { openedPedia: true } });
+                } catch (err) {
+                    console.error('Saving opened Critterpedia failed:', err);
+                }
+            }
+            sendAwards();
+            return;
+        }
+
+        if (data.type === 'claim_award') {
+            const award = AWARDS.find(a => a.id === data.id);
+            if (!award || claimed.includes(award.id)) return;
+            // Claude: Checks the goal here on the server, using the server's own numbers.
+            if (award.progress(awardStats()) < award.goal) return;
+            if (user) {
+                try {
+                    // Claude: Only pays if this award isn't already in their record, checked inside the database,
+                    // Claude: so clicking Collect twice (or in two tabs) can't pay twice.
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id, awards: { $ne: award.id } },
+                        { $inc: { bananas: award.reward }, $addToSet: { awards: award.id } },
+                        { returnDocument: 'after' }
+                    );
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        sendGear();
+                        sendAwards();
+                        return;
+                    }
+                    bananas = updated.bananas;
+                    claimed = updated.awards;
+                } catch (err) {
+                    console.error('Collecting an award failed:', err);
+                    return;
+                }
+            } else {
+                bananas += award.reward;
+                claimed.push(award.id);
+            }
+            sendGear();
+            sendAwards();
+            ws.send(JSON.stringify({ type: 'award_claimed', id: award.id, reward: award.reward }));
             return;
         }
 
