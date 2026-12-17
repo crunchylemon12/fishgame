@@ -296,11 +296,29 @@
             cursor: pointer;
         }
 
+        /* shop building */ 
+        #shop {
+            position: absolute;
+            left: 20px;
+            top: 130px;
+            width: 160px;
+            height: 160px;
+            background: url('shop.png') no-repeat center/contain;
+            cursor: pointer;
+        }
+      
+        @media (hover: hover) {
+            #shop:hover {
+                background-image: url('shop_hl.png');
+            }
+        }
+
     </style>
 
 </head>
 <body>
     <div id="game" onpointerdown="cast(event)">
+        <div id="shop" title="Shop" onpointerdown="event.stopPropagation()"></div>
         <svg id="line-svg">
             <path id="cast-line" stroke="black" stroke-width="2" fill="none" />
         </svg>
@@ -311,8 +329,9 @@
         <div id="my-label" class="name-label"></div>
         <div id="top-left">
             <div id="account"><a href="/login">Log in with Discord to save progress!</a></div>
-            <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
             <div id="clock"></div>
+            <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
+
         </div>
         <div id="bananas">bananas: 0</div>
         <div id="kicked">You're playing on another device.<a href="/">Play here instead</a></div>
@@ -991,6 +1010,7 @@
         // preloading images
         for (const file of Object.values(BACKGROUNDS)) new Image().src = file;
         new Image().src = 'icons/icon_critterpedia_hl.png'
+        new Image().src = 'shop_hl.png';
 
         let currentPhase = null;
         function updateSky() {
