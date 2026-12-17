@@ -111,7 +111,7 @@ const BOBBERS = [
 const RODS = [
     { id: 'basic', name: 'Basic Rod', image: 'items/rods/rod1.png', 
         // image for player
-        held: { image: 'items/rods/rod1_p.png', width: 185, size: 150, handle: [27, 151], tip: [113, 9] },
+        held: { image: 'items/rods/rod1_p.png', width: 185, size: 85, handle: [27, 151], tip: [113, 9] },
         upgrades: {
         wait:   { name: 'Faster Bites', desc: 'Average wait for a bite',
                   values: [[5, 25], [4.8, 23.8], [4.6, 22.6], [4.4, 21.4], [4.2, 20.2], [4, 19]],

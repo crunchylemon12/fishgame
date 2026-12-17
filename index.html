@@ -33,7 +33,7 @@
         }
         #player, .other-player {
             position: absolute;
-            width: 160px;
+            /* Claude: The width is set from PLAYER_SIZE in the script. */
             pointer-events: none;
         }
         #line-svg {
@@ -396,6 +396,10 @@
             background: url('icons/icon_awards.png') no-repeat center/contain;
             cursor: pointer;
         }
+        /* Claude: Shown while an award is ready to collect. */
+        #awards-btn.has-new {
+            background-image: url('icons/icon_awards_new.png');
+        }
         @media (hover: hover) {
             #awards-btn:hover {
                 background-image: url('icons/icon_awards_hl.png');
@@ -559,9 +563,27 @@
         let rodTip = { x: 0, y: 0 };
 
                
-        // Claude: Where the hands are in player.png (in the picture's own pixels), and how wide the player is drawn.
-        const PLAYER_IMG_WIDTH = 260, PLAYER_SIZE = 160;
+        // Claude: player.png's real size, and where the hands are in it (in the picture's own pixels).
+        const PLAYER_IMG_WIDTH = 260, PLAYER_IMG_HEIGHT = 360;
         const PLAYER_HANDS = { x: 204, y: 265 };
+        // Claude: How wide players are drawn, and how far below their spawn point their feet are. Change these to resize or move players.
+        const PLAYER_SIZE = 90;
+        const PLAYER_FEET = 20;
+
+        // Claude: Where a player standing at spawn point (px, py) is drawn. centerX is the middle of their body.
+        function playerBox(px, py) {
+            const scale = PLAYER_SIZE / PLAYER_IMG_WIDTH;
+            const height = PLAYER_IMG_HEIGHT * scale;
+            const centerX = px + 40;
+            return { left: centerX - PLAYER_SIZE / 2, top: py + PLAYER_FEET - height, scale, centerX };
+        }
+
+        // Claude: Puts a player picture at its spot, at the right size.
+        function placePlayer(img, box) {
+            img.style.width = PLAYER_SIZE + 'px';
+            img.style.left = box.left + 'px';
+            img.style.top = box.top + 'px';
+        }
 
      
         function rodById(id) {
@@ -570,13 +592,13 @@
 
       
         function tipsFor(px, py, rod) {
-            const scale = PLAYER_SIZE / PLAYER_IMG_WIDTH;
-            const handX = px - 40 + PLAYER_HANDS.x * scale;
-            const handY = py - 85 + PLAYER_HANDS.y * scale;
+            const box = playerBox(px, py);
+            const handX = box.left + PLAYER_HANDS.x * box.scale;
+            const handY = box.top + PLAYER_HANDS.y * box.scale;
             const rodScale = rod.held.size / rod.held.width;
             const rodLeft = handX - rod.held.handle[0] * rodScale;
             const rodTop = handY - rod.held.handle[1] * rodScale;
-            const centerX = px + 40;
+            const centerX = box.centerX;
             const right = { x: rodLeft + rod.held.tip[0] * rodScale, y: rodTop + rod.held.tip[1] * rodScale };
             return { centerX, right, left: { x: 2 * centerX - right.x, y: right.y }, rodLeft, rodTop };
         }
@@ -605,8 +627,8 @@
             const px = spot.x * game.clientWidth;
             const py = spot.y * game.clientHeight;
             
-            player.style.left = (px - 40) + 'px';
-            player.style.top = (py - 85) + 'px';
+            const box = playerBox(px, py);
+            placePlayer(player, box);
 
             const rod = rodById(rodId);
             myTips = tipsFor(px, py, rod);
@@ -616,8 +638,8 @@
             rodTip = myTips.right;
             player.style.display = 'block';
             const myLabel = document.getElementById('my-label');
-            myLabel.style.left = (px + 40) + 'px';
-            myLabel.style.top = (py - 85) + 'px';
+            myLabel.style.left = box.centerX + 'px';
+            myLabel.style.top = box.top + 'px';
         }
 
         function cast(e) {
@@ -1061,6 +1083,8 @@
                 document.getElementById('shop-error').textContent = data.message;
             } else if (data.type === 'awards') {
                 awardsData = data.awards;
+                // Claude: Switches the icon to the "new" picture while any award is finished but not collected.
+                document.getElementById('awards-btn').classList.toggle('has-new', awardsData.some(a => !a.claimed && a.progress >= a.goal));
                 if (awardsWindow.open) renderAwards();
             } else if (data.type === 'award_claimed') {
                 playSound('buy');
@@ -1087,8 +1111,8 @@
             const img = document.createElement('img');
             img.src = 'player.png';
             img.className = 'other-player';
-            img.style.left = (px - 40) + 'px';
-            img.style.top = (py - 85) + 'px';
+            const box = playerBox(px, py);
+            placePlayer(img, box);
             game.appendChild(img);
             // Claude: Lets aimAt flip their rod together with them.
             img._rod = rodEl;
@@ -1111,13 +1135,13 @@
             const nameTag = document.createElement('div');
             nameTag.className = 'name-label';
             nameTag.textContent = label;
-            nameTag.style.left = (px + 40) + 'px';
-            nameTag.style.top = (py - 85) + 'px';
+            nameTag.style.left = box.centerX + 'px';
+            nameTag.style.top = box.top + 'px';
             game.appendChild(nameTag);
             const catchTag = document.createElement('div');
             catchTag.className = 'catch-label';
-            catchTag.style.left = (px + 40) + 'px';
-            catchTag.style.top = (py - 85) + 'px';
+            catchTag.style.left = box.centerX + 'px';
+            catchTag.style.top = box.top + 'px';
             game.appendChild(catchTag);
             others[id] = { img, bobber: b, line: l, tips, tip: null, hooked, nameTag, catchTag, catchTimer: null, rodEl };
         }
@@ -1407,6 +1431,7 @@
         new Image().src = 'icons/icon_critterpedia_hl.png'
         new Image().src = 'shop_hl.png';
         new Image().src = 'icons/icon_awards_hl.png';
+        new Image().src = 'icons/icon_awards_new.png';
 
         let currentPhase = null;
         function updateSky() {
