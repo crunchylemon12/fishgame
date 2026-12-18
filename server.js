@@ -142,16 +142,60 @@ function gearFrom(record) {
 }
 
 // Claude: ── Awards ────────────────────────────────────────────────────────────────────
-// Claude: One-time goals. The server works out progress from what it already knows (catches, upgrades),
-// Claude: and pays the reward only once per account, so editing the page can't claim or repeat them.
-// Claude: To add an award, add a line with a new id. Never change an id once people have claimed it.
-// Claude: progress gets this player's stats and returns a number; the award is ready when it reaches goal.
+// Claude: Goals with one or more stages. The server works out progress from what it already knows (catches, upgrades),
+// Claude: and pays each stage only once per account, so editing the page can't claim or repeat them.
+// Claude: Stages are collected in order: the award shows its next stage until every stage is collected, then shows Completed.
+// Claude: To add an award, add a block with a new id. Never change an id once people have collected it.
+// Claude: To add a stage, add it to the end of an award's list (never in the middle, or saved progress shifts).
+// Claude: Each stage's progress gets this player's stats and returns a number; the stage is ready when it reaches goal.
+// Claude: legacy lists the old one-stage award ids that now count as the first stages, so nobody collects them twice.
 const AWARDS = [
-    { id: 'first_catch',   name: 'Catch your first fish',      reward: 50,  goal: 1, progress: s => s.fishCaught },
-    { id: 'catch_5',       name: 'Catch 5 fish',               reward: 100, goal: 5, progress: s => s.fishCaught },
-    { id: 'first_upgrade', name: 'Buy your first rod upgrade', reward: 100, goal: 1, progress: s => s.upgradesBought },
-    { id: 'open_pedia',    name: 'Open the Critterpedia',      reward: 25,  goal: 1, progress: s => (s.openedPedia ? 1 : 0) }
+    { id: 'catcher', legacy: ['first_catch', 'catch_5'], stages: [
+        { name: 'Catch your first fish', goal: 1,      reward: 50,     progress: s => s.fishCaught },
+        { name: 'Catch 5 fish',         goal:  5,      reward:  100,    progress: s => s.fishCaught },
+        { name: 'Catch 100 fish',        goal: 100,    reward: 200,    progress: s => s.fishCaught },
+        { name: 'Catch 500 fish',        goal: 500,    reward: 300,    progress: s => s.fishCaught },
+        { name: 'Catch 1,000 fish',      goal: 1000,   reward: 1000,   progress: s => s.fishCaught },
+        { name: 'Catch 5,000 fish',      goal: 5000,   reward: 5000,   progress: s => s.fishCaught },
+        { name: 'Catch 10,000 fish',     goal: 10000,  reward: 15000,  progress: s => s.fishCaught },
+        { name: 'Catch 25,000 fish',     goal: 25000,  reward: 30000,  progress: s => s.fishCaught },
+        { name: 'Catch 50,000 fish',     goal: 50000,  reward: 50000,  progress: s => s.fishCaught },
+        { name: 'Catch 100,000 fish',    goal: 100000, reward: 100000, progress: s => s.fishCaught }
+    ] },
+    { id: 'upgrader', legacy: ['first_upgrade'], stages: [
+        { name: 'Buy your first rod upgrade',  goal: 1, reward: 100,  progress: s => s.upgradesBought },
+        { name: 'Get any rod upgrade to level 5', goal: 5, reward: 500, progress: s => s.bestUpgradeLevel },
+        { name: 'Fully max out a fishing rod', goal: 3, reward: 1500, progress: s => s.mostUpgradesMaxed }
+    ] },
+    { id: 'lucky', legacy: [], stages: [
+        { name: 'Catch your first Epic fish',      goal: 1, reward: 100,  progress: s => s.epicsCaught },
+        { name: 'Catch your first Legendary fish', goal: 1, reward: 1000, progress: s => s.legendariesCaught }
+    ] },
+    { id: 'pedia', legacy: ['open_pedia'], stages: [
+        { name: 'Open the Critterpedia', goal: 1, reward: 25, progress: s => (s.openedPedia ? 1 : 0) }
+    ] }
 ];
+
+// Claude: How many stages of each award a player has collected, by award id.
+// Claude: Players who collected the old one-stage awards get those counted as the matching first stages.
+function stagesFrom(record) {
+    const saved = record && record.awardStages && typeof record.awardStages === 'object' ? record.awardStages : {};
+    const old = Array.isArray(record && record.awards) ? record.awards : [];
+    const stages = {};
+    for (const award of AWARDS) {
+        // Claude: The furthest old award they collected; the ones before it count as collected too.
+        const fromOld = award.legacy.reduce((count, oldId, i) => (old.includes(oldId) ? i + 1 : count), 0);
+        const count = Math.max(Number(saved[award.id]) || 0, fromOld);
+        stages[award.id] = Math.min(count, award.stages.length);
+    }
+    return stages;
+}
+// how many fish of one rarity a player has caught
+function caughtOfRarity(catches, rarityName) {
+    const rarity = rarities.find(r => r.name === rarityName);
+    if (!rarity) return 0;
+    return rarity.fish.reduce((total, f) => total + (Number(catches[f.id]) || 0), 0);
+}
 
 // Claude: Adds up every number in an object, ignoring anything that isn't a number.
 function sumOf(obj) {
@@ -458,8 +502,8 @@ wss.on('connection', (ws, req) => {
     let catches = {};
     // Claude: Owned bobbers, the equipped bobber and rod, and upgrade levels. Saved for Discord users; guests lose it when they leave.
     let gear = gearFrom(null);
-    // Claude: Awards this player has collected, and whether they've opened the Critterpedia. Saved for Discord users.
-    let claimed = [];
+    // Claude: How many stages of each award this player has collected, and whether they've opened the Critterpedia. Saved for Discord users.
+    let claimed = stagesFrom(null);
     let openedPedia = false;
     // Claude: True between a cast and a catch, so each cast can only catch one fish.
     let casting = false;
@@ -482,21 +526,40 @@ wss.on('connection', (ws, req) => {
         biteWindow: upgradeValue('window')
     }));
     // Claude: This player's stats for awards, worked out from what the server already has.
-    const awardStats = () => ({
-        fishCaught: sumOf(catches),
-        upgradesBought: Object.values(gear.rods).reduce((total, levels) => total + sumOf(levels), 0),
-        openedPedia
-    });
+    const awardStats = () => {
+        // Claude: For each rod: its saved upgrade levels, kept within each upgrade's real range.
+        const rodLevels = RODS.map(rod => Object.entries(rod.upgrades).map(([stat, up]) => {
+            const level = Number((gear.rods[rod.id] || {})[stat]) || 0;
+            return { level: Math.max(0, Math.min(level, up.costs.length)), max: up.costs.length };
+        }));
+        const all = rodLevels.flat();
+        return {
+            fishCaught: sumOf(catches),
+            epicsCaught: caughtOfRarity(catches, 'Epic'),
+            legendariesCaught: caughtOfRarity(catches, 'Legendary'),
+            upgradesBought: all.reduce((total, u) => total + u.level, 0),
+            bestUpgradeLevel: Math.max(0, ...all.map(u => u.level)),
+            // Claude: The most upgrades maxed on any one rod (3 means a Basic Rod with everything at max).
+            mostUpgradesMaxed: Math.max(0, ...rodLevels.map(rod => rod.filter(u => u.level >= u.max).length)),
+            openedPedia
+        };
+    };
     // Claude: Every award with this player's progress, so the page can show progress, Collect or Completed.
     const sendAwards = () => {
         const stats = awardStats();
         ws.send(JSON.stringify({
             type: 'awards',
-            awards: AWARDS.map(a => ({
-                id: a.id, name: a.name, reward: a.reward, goal: a.goal,
-                progress: Math.min(a.progress(stats), a.goal),
-                claimed: claimed.includes(a.id)
-            }))
+            awards: AWARDS.map(a => {
+                const done = claimed[a.id] >= a.stages.length;
+                // Claude: The stage to show: the next one to collect, or the last one once everything is collected.
+                const stage = a.stages[Math.min(claimed[a.id], a.stages.length - 1)];
+                return {
+                    id: a.id, name: stage.name, reward: stage.reward, goal: stage.goal,
+                    progress: Math.min(stage.progress(stats), stage.goal),
+                    stage: Math.min(claimed[a.id] + 1, a.stages.length), stages: a.stages.length,
+                    done
+                };
+            })
         }));
     };
     const shopError = message => ws.send(JSON.stringify({ type: 'shop_error', message }));
@@ -507,7 +570,7 @@ wss.on('connection', (ws, req) => {
             bananas = fresh.bananas;
             gear = gearFrom(fresh);
             catches = fresh.catches || {};
-            claimed = Array.isArray(fresh.awards) ? fresh.awards : [];
+            claimed = stagesFrom(fresh);
             openedPedia = fresh.openedPedia === true;
         }
     };
@@ -535,7 +598,12 @@ wss.on('connection', (ws, req) => {
                 bananas = user.bananas;
                 catches = user.catches || {};
                 gear = gearFrom(user);
-                claimed = Array.isArray(user.awards) ? user.awards : [];
+                claimed = stagesFrom(user);
+                // Claude: Saves stages earned from the old one-stage awards, so collecting the next stage is checked against them.
+                if (!user.awardStages && Array.isArray(user.awards) && user.awards.length) {
+                    usersDb.updateOne({ _id: user._id, awardStages: null }, { $set: { awardStages: { ...claimed } } })
+                        .catch(err => console.error('Saving award stages failed:', err));
+                }
                 openedPedia = user.openedPedia === true;
                 // Claude: Same Discord account already playing somewhere else: disconnect that one.
                 const old = onlineUsers.get(user._id);
@@ -733,16 +801,20 @@ wss.on('connection', (ws, req) => {
 
         if (data.type === 'claim_award') {
             const award = AWARDS.find(a => a.id === data.id);
-            if (!award || claimed.includes(award.id)) return;
+            if (!award) return;
+            const done = claimed[award.id];
+            if (done >= award.stages.length) return;
+            const stage = award.stages[done];
             // Claude: Checks the goal here on the server, using the server's own numbers.
-            if (award.progress(awardStats()) < award.goal) return;
+            if (stage.progress(awardStats()) < stage.goal) return;
             if (user) {
+                const field = 'awardStages.' + award.id;
                 try {
-                    // Claude: Only pays if this award isn't already in their record, checked inside the database,
+                    // Claude: Only pays if they're still on this stage, checked inside the database,
                     // Claude: so clicking Collect twice (or in two tabs) can't pay twice.
                     const updated = await usersDb.findOneAndUpdate(
-                        { _id: user._id, awards: { $ne: award.id } },
-                        { $inc: { bananas: award.reward }, $addToSet: { awards: award.id } },
+                        { _id: user._id, [field]: done === 0 ? { $in: [null, 0] } : done },
+                        { $inc: { bananas: stage.reward, [field]: 1 } },
                         { returnDocument: 'after' }
                     );
                     if (!updated) {
@@ -752,18 +824,18 @@ wss.on('connection', (ws, req) => {
                         return;
                     }
                     bananas = updated.bananas;
-                    claimed = updated.awards;
+                    claimed = stagesFrom(updated);
                 } catch (err) {
                     console.error('Collecting an award failed:', err);
                     return;
                 }
             } else {
-                bananas += award.reward;
-                claimed.push(award.id);
+                bananas += stage.reward;
+                claimed[award.id] = done + 1;
             }
             sendGear();
             sendAwards();
-            ws.send(JSON.stringify({ type: 'award_claimed', id: award.id, reward: award.reward }));
+            ws.send(JSON.stringify({ type: 'award_claimed', id: award.id, reward: stage.reward }));
             return;
         }
 

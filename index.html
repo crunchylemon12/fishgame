@@ -324,7 +324,7 @@
             padding: 0;
             border: 3px solid black;
             border-radius: 12px;
-            background: #fdf6dc;
+            background: #e6cfa7;
             overflow-y: auto;
         }
         #shop-window::backdrop { background: rgba(0, 0, 0, 0.4); }
@@ -373,6 +373,10 @@
             white-space: nowrap;
         }
         .shop-item button:disabled, #shop-rod button:disabled { opacity: 0.5; cursor: default; }
+        .shop-item button.equipped {
+            background: #7ed957;
+            opacity: 1;
+        }
         #shop-rod .rod-picture { display: block; width: 110px; height: 110px; object-fit: contain; margin: 0 auto; }
         #shop-rod .rod-name { text-align: center; font-weight: bold; margin-bottom: 8px; }
         .guest-warning { display: none; margin: 0 0 6px; text-align: center; color: red; }
@@ -1083,8 +1087,7 @@
                 document.getElementById('shop-error').textContent = data.message;
             } else if (data.type === 'awards') {
                 awardsData = data.awards;
-                // Claude: Switches the icon to the "new" picture while any award is finished but not collected.
-                document.getElementById('awards-btn').classList.toggle('has-new', awardsData.some(a => !a.claimed && a.progress >= a.goal));
+                document.getElementById('awards-btn').classList.toggle('has-new', awardsData.some(a => !a.done && a.progress >= a.goal));
                 if (awardsWindow.open) renderAwards();
             } else if (data.type === 'award_claimed') {
                 playSound('buy');
@@ -1257,6 +1260,7 @@
                 let button;
                 if (gear.bobber === b.id) {
                     button = shopButton('Equipped', true);
+                    button.classList.add('equipped');
                 } else if (gear.bobbers.includes(b.id)) {
                     button = shopButton('Equip', false, () => send({ type: 'equip_bobber', id: b.id }));
                 } else {
@@ -1341,29 +1345,34 @@
             list.textContent = '';
             for (const a of awardsData) {
                 const row = document.createElement('div');
-                row.className = a.claimed ? 'award-row done' : 'award-row';
+                row.className = a.done ? 'award-row done' : 'award-row';
                 const info = document.createElement('div');
                 info.className = 'award-info';
                 const name = document.createElement('div');
                 name.className = 'award-name';
                 name.textContent = a.name;
                 const reward = document.createElement('div');
-                reward.textContent = '+' + a.reward + ' bananas';
-                info.append(name, reward);
+                reward.textContent = '+' + a.reward.toLocaleString() + ' bananas';
+                info.append(name, reward); 
+                if (a.stages > 1) {
+                    const stage = document.createElement('div');
+                    stage.textContent = 'Stage ' + a.stage + '/' + a.stages;
+                    info.append(stage);
+                }
                 let right;
-                if (a.claimed) {
+                if (a.done) {
                     right = document.createElement('div');
                     right.className = 'award-status';
                     right.textContent = 'Completed';
                 } else if (a.progress >= a.goal) {
                     right = document.createElement('button');
                     right.textContent = 'Collect';
-                    // Claude: The server checks the goal again before paying, so editing this button does nothing.
+                 
                     right.onclick = () => send({ type: 'claim_award', id: a.id });
                 } else {
                     right = document.createElement('div');
                     right.className = 'award-status';
-                    right.textContent = a.progress + '/' + a.goal;
+                    right.textContent = a.progress.toLocaleString() + '/' + a.goal.toLocaleString();
                 }
                 row.append(info, right);
                 list.append(row);
