@@ -150,10 +150,10 @@ function gearFrom(record) {
 const QUEST_RESET_HOUR = 5;
 const DAILY_QUEST_COUNT = 2;
 const QUEST_TYPES = [
-    { text: 'I\'m hungry. Can you catch me {n} fish?',   min: 30, max: 60, reward: 100 },
+    { text: 'I\'m hungry. Can you catch me {n} fish?',   min: 30, max: 40, reward: 100 },
     { text: 'I\'m craving {fish}, can you get {n} for me?', min: 1,  max: 3,  reward: 100, rarity: 'Rare' },
     { text: '{n} {fish} would hit the spot right now...', min: 5,  max: 10, reward: 100, rarity: 'Uncommon' },
-    { text: 'I could go for {n} {fish}, could you help me?', min: 15, max: 20, reward: 100, rarity: 'Common' }
+    { text: 'I could go for {n} {fish}, could you help me?', min: 8, max: 14, reward: 100, rarity: 'Common' }
 ];
 
 // Claude: Today's quest day as "YYYY-MM-DD" in New York time. Before QUEST_RESET_HOUR it's still yesterday's quest day.
@@ -583,14 +583,16 @@ function kickConnection(old) {
     old.ws.close(4000, 'Playing on another device');
 }
 
-// Claude: Picks a random spot nobody is standing on. If every spot is taken, any spot is allowed.
+
 function pickSpot() {
     const taken = Object.values(players).map(p => p.spot);
     const free = [];
     for (let i = 0; i < SPOT_COUNT; i++) {
         if (!taken.includes(i)) free.push(i);
     }
-    const choices = free.length > 0 ? free : [...Array(SPOT_COUNT).keys()];
+    // Claude: Spread-out spots are free spots with nobody right next to them (on either side).
+    const spread = free.filter(i => !taken.includes(i - 1) && !taken.includes(i + 1));
+    const choices = spread.length > 0 ? spread : free.length > 0 ? free : [...Array(SPOT_COUNT).keys()];
     return choices[Math.floor(Math.random() * choices.length)];
 }
 

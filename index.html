@@ -32,6 +32,7 @@
             overflow: hidden;
             border: 3px solid #555;
             flex-shrink: 0;
+            transform-origin: 0 0;
         }
         #player, .other-player {
             position: absolute;
@@ -312,6 +313,12 @@
             background: url('shop.png') no-repeat center/contain;
             cursor: pointer;
         }
+
+        /* vertical screen mobile settings */
+        #game.portrait #top-left { left: 150px; }
+        #game.portrait #bananas { right: 150px; }
+        #game.portrait #shop { left: 230px; top: 50px; width: 130px; height: 130px; }
+        #game.portrait #quests { right: 150px; }
       
         @media (hover: hover) {
             #shop:hover {
@@ -500,11 +507,17 @@
             cursor: pointer;
         }
         .quest-status { font-weight: bold; white-space: nowrap; }
+        #screen {
+            position: relative;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
 
     </style>
 
 </head>
 <body>
+    <div id="screen">
     <div id="game" onpointerdown="cast(event)">
                 <div id="shop" title="Shop" onpointerdown="event.stopPropagation()" onclick="openShop()"></div>
                 <div id="quests" title="Quests" onpointerdown="event.stopPropagation()" onclick="openQuests()"></div>
@@ -526,6 +539,7 @@
         </div>
         <div id="bananas">bananas: 0</div>
         <div id="kicked">You're playing on another device.<a href="/">Play here instead</a></div>
+    </div>
     </div>
 
 
@@ -624,7 +638,7 @@
         ]
 
         const SPAWN_COUNT = 12;
-        const SPAWN_FIRST_X = 0.05, SPAWN_LAST_X = 0.92;   // leftmost and rightmost spot, as fractions of the width
+        const SPAWN_FIRST_X = 0.165, SPAWN_LAST_X = 0.705;  // leftmost and rightmost spot, as fractions of the width
      
         const SPAWN_STAGGER = 0.06;
         const spawnPoints = Array.from({ length: SPAWN_COUNT }, (_, i) => {
@@ -1470,13 +1484,23 @@
             });
         }
 
-        // shrinks game to phone screens
+        // adjusts game for phone screens
+        const PORTRAIT_VIEW_LEFT = 140, PORTRAIT_VIEW_WIDTH = 600;
+        const screenBox = document.getElementById('screen');
+
         function fitGame() {
             // Claude: clientWidth/clientHeight are the real screen area; phones can report a bigger innerWidth.
             const screenWidth = document.documentElement.clientWidth;
             const screenHeight = document.documentElement.clientHeight;
-            const scale = Math.min(1, screenWidth / game.offsetWidth, screenHeight / game.offsetHeight);
-            game.style.transform = scale < 1 ? `scale(${scale})` : '';
+            // Claude: Upright screens show only the middle of the beach, so everything can be drawn bigger.
+            const portrait = screenHeight > screenWidth;
+            const viewLeft = portrait ? PORTRAIT_VIEW_LEFT : 0;
+            const viewWidth = portrait ? PORTRAIT_VIEW_WIDTH : game.offsetWidth;
+            const scale = Math.min(1, screenWidth / viewWidth, screenHeight / game.offsetHeight);
+            screenBox.style.width = viewWidth * scale + 'px';
+            screenBox.style.height = game.offsetHeight * scale + 'px';
+            game.style.transform = `scale(${scale}) translateX(${-viewLeft}px)`;
+            game.classList.toggle('portrait', portrait);
         }
         fitGame();
         window.addEventListener('resize', fitGame);
