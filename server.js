@@ -38,8 +38,8 @@ const wss = new WebSocketServer({ server, maxPayload: 1024 });
 // Claude: So with a 2x luck bobber, Uncommon is x2, Rare x4, Epic x8 and Legendary x16 (before the odds are re-totaled).
 const rarities = [
     { name: 'Common', weight: 64, luckPower: 0, fish: [
-        { id: 'smbass', name: 'Smallmouth Bass', bananas: 2, image: 'fish/1_smbass.png' },
-        { id: 'btrout', name: 'Brown Trout', bananas: 3, image: 'fish/1_btrout.png' }
+        { id: 'smbass', name: 'Smallmouth Bass', bananas: 3, image: 'fish/1_smbass.png' },
+        { id: 'btrout', name: 'Brown Trout', bananas: 4, image: 'fish/1_btrout.png' }
     ] },
     { name: 'Uncommon', weight: 25, luckPower: 1, fish: [
         { id: 'carp', name: 'Carp', bananas: 5, image: 'fish/2_carp.png' },
@@ -93,8 +93,8 @@ const critterpedia = rarities.map(r => ({
 // Claude: To add a bobber, add a line with a new id. Never change an id once people have bought it.
 const BOBBERS = [
     { id: 'red',     name: 'Red Bobber',     price: 0,      luck: 1,    image: 'items/bobbers/bobber1.png' },
-    { id: 'green',   name: 'Green Bobber',   price: 1500,   luck: 1.15, image: 'items/bobbers/bobber2.png' },
-    { id: 'yellow',  name: 'Yellow Bobber',  price: 3500,   luck: 1.3,  image: 'items/bobbers/bobber3.png' },
+    { id: 'green',   name: 'Green Bobber',   price: 600,   luck: 1.15, image: 'items/bobbers/bobber2.png' },
+    { id: 'yellow',  name: 'Yellow Bobber',  price: 2500,   luck: 1.3,  image: 'items/bobbers/bobber3.png' },
     { id: 'purple',  name: 'Purple Bobber',  price: 8000,   luck: 1.5,  image: 'items/bobbers/bobber4.png' },
     { id: 'golden',  name: 'Golden Bobber',  price: 22000,  luck: 1.75, image: 'items/bobbers/bobber5.png' },
     { id: 'diamond', name: 'Diamond Bobber', price: 60000,  luck: 2.05, image: 'items/bobbers/bobber6.png' },
@@ -151,8 +151,8 @@ const QUEST_RESET_HOUR = 5;
 const DAILY_QUEST_COUNT = 2;
 const QUEST_TYPES = [
     { text: 'I\'m hungry. Can you catch me {n} fish?',   min: 30, max: 40, reward: 100 },
-    { text: 'I\'m craving {fish}, can you get {n} for me?', min: 1,  max: 3,  reward: 100, rarity: 'Rare' },
-    { text: '{n} {fish} would hit the spot right now...', min: 5,  max: 10, reward: 100, rarity: 'Uncommon' },
+    { text: 'I\'m craving {fish}, can you get {n} for me?', min: 2,  max: 3,  reward: 100, rarity: 'Rare' },
+    { text: '{n} {fish} would hit the spot right now...', min: 3,  max: 6, reward: 100, rarity: 'Uncommon' },
     { text: 'I could go for {n} {fish}, could you help me?', min: 8, max: 14, reward: 100, rarity: 'Common' }
 ];
 
@@ -250,7 +250,7 @@ const AWARDS = [
         { name: 'Catch your first fish', goal: 1,      reward: 50,     progress: s => s.fishCaught },
         { name: 'Catch 5 fish',         goal:  5,      reward:  100,    progress: s => s.fishCaught },
         { name: 'Catch 100 fish',        goal: 100,    reward: 200,    progress: s => s.fishCaught },
-        { name: 'Catch 500 fish',        goal: 500,    reward: 300,    progress: s => s.fishCaught },
+        { name: 'Catch 500 fish',        goal: 500,    reward: 600,    progress: s => s.fishCaught },
         { name: 'Catch 1,000 fish',      goal: 1000,   reward: 1000,   progress: s => s.fishCaught },
         { name: 'Catch 5,000 fish',      goal: 5000,   reward: 5000,   progress: s => s.fishCaught },
         { name: 'Catch 10,000 fish',     goal: 10000,  reward: 15000,  progress: s => s.fishCaught },
