@@ -22,6 +22,7 @@
             -webkit-user-select: none;
             -webkit-touch-callout: none;
             -webkit-tap-highlight-color: transparent;
+            overflow: hidden;
         }
         #game {
             position: relative;
@@ -30,6 +31,7 @@
             background: url('beach.png') no-repeat center/cover;
             overflow: hidden;
             border: 3px solid #555;
+            flex-shrink: 0;
         }
         #player, .other-player {
             position: absolute;
@@ -445,12 +447,67 @@
         }
         .award-status { font-weight: bold; white-space: nowrap; }
 
+        /* quests */
+        #quests {
+            position: absolute;
+            right: 40px;
+            top: 50px;
+            width: 130px;
+            height: 130px;
+            background: url('quests.png') no-repeat center/contain;
+            cursor: pointer;
+        }
+        @media (hover: hover) {
+            #quests:hover {
+                background-image: url('quests_hl.png');
+            }
+        }
+
+        /* daily quests window */
+        #quests-window {
+            width: min(520px, 92vw);
+            max-height: 85vh;
+            padding: 0;
+            border: 3px solid black;
+            border-radius: 12px;
+            background: #e6cfa7;
+            overflow-y: auto;
+        }
+        #quests-window::backdrop { background: rgba(0, 0, 0, 0.4); }
+        .quests-inner { padding: 16px 20px; }
+        .quests-inner h2 { margin: 0 0 4px; text-align: center; }
+        #quests-reset { text-align: center; margin: 0 0 10px; }
+        .quest-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: white;
+            border: 2px solid black;
+            border-radius: 8px;
+            padding: 8px 10px;
+            margin-bottom: 8px;
+        }
+        .quest-row.done { opacity: 0.6; }
+        .quest-row img { width: 60px; height: 40px; object-fit: contain; }
+        .quest-info { flex: 1; }
+        .quest-name { font-weight: bold; }
+        .quest-row button {
+            font: inherit;
+            padding: 4px 12px;
+            border: 2px solid black;
+            border-radius: 8px;
+            background: #7ed957;
+            cursor: pointer;
+        }
+        .quest-status { font-weight: bold; white-space: nowrap; }
+
     </style>
 
 </head>
 <body>
     <div id="game" onpointerdown="cast(event)">
                 <div id="shop" title="Shop" onpointerdown="event.stopPropagation()" onclick="openShop()"></div>
+                <div id="quests" title="Quests" onpointerdown="event.stopPropagation()" onclick="openQuests()"></div>
         <svg id="line-svg">
             <path id="cast-line" stroke="black" stroke-width="2" fill="none" />
         </svg>
@@ -533,11 +590,22 @@
         </div>
     </dialog>
 
+    <dialog id="quests-window" onpointerdown="if (event.target === this) closeQuests()">
+        <div class="quests-inner">
+            <button class="shop-close" onclick="closeQuests()">✕</button>
+            <h2>Daily Quests</h2>
+            <p id="quests-reset"></p>
+            <p id="quests-guest" class="guest-warning"><a href="/login">Log in to Discord</a> to save your progress!</p>
+            <div id="quests-list"></div>
+        </div>
+    </dialog>
+
     <dialog id="equip-confirm">
         <p id="equip-text"></p>
         <button onclick="equipJustBought()">Equip now</button>
         <button onclick="document.getElementById('equip-confirm').close()">Not now</button>
     </dialog>
+
 
     <script>
         const game = document.getElementById('game');
@@ -655,8 +723,9 @@
             }
 
             const rect = game.getBoundingClientRect();
-            const clickX = e.clientX - rect.left;
-            const clickY = e.clientY - rect.top;
+            const scale = rect.width / game.offsetWidth;
+            const clickX = (e.clientX - rect.left) / scale;
+            const clickY = (e.clientY - rect.top) / scale;
 
             // checking if click is in ocean (below shoreline curve)
             const normX = clickX / game.clientWidth;
@@ -713,7 +782,9 @@
             bite: 'sounds/bite.mp3',
             buy: 'sounds/buy.mp3',
             shop: 'sounds/shop.mp3',
-            critterpedia: 'sounds/critterpedia.mp3'
+            critterpedia: 'sounds/critterpedia.mp3',
+            awards: 'sounds/awards.mp3',
+            quests: 'sounds/quests.mp3'
         };
 
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1023,6 +1094,7 @@
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
                 if (!data.name) document.getElementById('shop-guest').style.display = 'block';
                 if (!data.name) document.getElementById('awards-guest').style.display = 'block';
+                if (!data.name) document.getElementById('quests-guest').style.display = 'block';
                 // draws everyone who is already online
                 for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label, data.players[id].rod);
                 
@@ -1091,7 +1163,11 @@
                 if (awardsWindow.open) renderAwards();
             } else if (data.type === 'award_claimed') {
                 playSound('buy');
-            }
+            } else if (data.type === 'quests') {
+                questsData = data;
+                if (questsWindow.open) renderQuests();
+            } else if (data.type === 'quest_claimed') {
+                playSound('buy');
         };
         const RARITY_COLORS = {
             'Legendary': 'orange',
@@ -1326,11 +1402,90 @@
             document.getElementById('equip-confirm').close();
         }
 
+
+        // quests
+        let questsData = null;
+        const questsWindow = document.getElementById('quests-window');
+
+        function openQuests() {
+            playSound('quests');
+            renderQuests();
+            questsWindow.showModal();
+        }
+
+        function closeQuests() {
+            questsWindow.close();
+        }
+
+       
+        function showQuestReset() {
+            if (!questsData) return;
+            const minutes = Math.max(0, Math.ceil((questsData.resetsAt - Date.now()) / 60000));
+            const text = minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm' : minutes + 'm';
+            document.getElementById('quests-reset').textContent = minutes > 0 ? 'New quests in ' + text : 'New quests soon!';
+        }
+        setInterval(() => { if (questsWindow.open) showQuestReset(); }, 30000);
+
+       
+        function renderQuests() {
+            const list = document.getElementById('quests-list');
+            list.textContent = '';
+            if (!questsData) return;
+            showQuestReset();
+            questsData.quests.forEach((q, i) => {
+                const row = document.createElement('div');
+                row.className = q.claimed ? 'quest-row done' : 'quest-row';
+                if (q.image) {
+                    const img = document.createElement('img');
+                    img.src = q.image;
+                    img.alt = '';
+                    row.append(img);
+                }
+                const info = document.createElement('div');
+                info.className = 'quest-info';
+                const name = document.createElement('div');
+                name.className = 'quest-name';
+                name.textContent = q.text;
+                const reward = document.createElement('div');
+                reward.textContent = '+' + q.reward.toLocaleString() + ' bananas';
+                info.append(name, reward);
+                let right;
+                if (q.claimed) {
+                    right = document.createElement('div');
+                    right.className = 'quest-status';
+                    right.textContent = 'Completed';
+                } else if (q.progress >= q.goal) {
+                    right = document.createElement('button');
+                    right.textContent = 'Collect';
+                    // Claude: The server checks the quest again before paying, so editing this button does nothing.
+                    right.onclick = () => send({ type: 'claim_quest', index: i });
+                } else {
+                    right = document.createElement('div');
+                    right.className = 'quest-status';
+                    right.textContent = q.progress + '/' + q.goal;
+                }
+                row.append(info, right);
+                list.append(row);
+            });
+        }
+
+        // shrinks game to phone screens
+        function fitGame() {
+            // Claude: clientWidth/clientHeight are the real screen area; phones can report a bigger innerWidth.
+            const screenWidth = document.documentElement.clientWidth;
+            const screenHeight = document.documentElement.clientHeight;
+            const scale = Math.min(1, screenWidth / game.offsetWidth, screenHeight / game.offsetHeight);
+            game.style.transform = scale < 1 ? `scale(${scale})` : '';
+        }
+        fitGame();
+        window.addEventListener('resize', fitGame);
+
         // Claude: Every award with your progress, as the server last sent it.
         let awardsData = [];
         const awardsWindow = document.getElementById('awards-window');
 
         function openAwards() {
+            playSound('awards');
             renderAwards();
             awardsWindow.showModal();
         }
@@ -1441,6 +1596,7 @@
         new Image().src = 'shop_hl.png';
         new Image().src = 'icons/icon_awards_hl.png';
         new Image().src = 'icons/icon_awards_new.png';
+        new Image().src = 'quests_hl.png';
 
         let currentPhase = null;
         function updateSky() {

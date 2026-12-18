@@ -141,6 +141,102 @@ function gearFrom(record) {
     return { bobbers: owned, bobber, rod, rods };
 }
 
+// Claude: ── Daily quests ──────────────────────────────────────────────────────────────
+// Claude: Everyone on the server gets the same quests each day. They change at QUEST_RESET_HOUR, New York time.
+// Claude: Each day, DAILY_QUEST_COUNT different quest types are picked at random from QUEST_TYPES,
+// Claude: each with a random amount between min and max (and a random fish of that rarity, if it has one).
+// Claude: To add a quest type, add a line. In text, {n} becomes the amount and {fish} becomes the fish's name.
+// Claude: Leave out rarity for quests where any fish counts. reward is the bananas for finishing it.
+const QUEST_RESET_HOUR = 5;
+const DAILY_QUEST_COUNT = 2;
+const QUEST_TYPES = [
+    { text: 'I\'m hungry. Can you catch me {n} fish?',   min: 30, max: 60, reward: 100 },
+    { text: 'I\'m craving {fish}, can you get {n} for me?', min: 1,  max: 3,  reward: 100, rarity: 'Rare' },
+    { text: '{n} {fish} would hit the spot right now...', min: 5,  max: 10, reward: 100, rarity: 'Uncommon' },
+    { text: 'I could go for {n} {fish}, could you help me?', min: 15, max: 20, reward: 100, rarity: 'Common' }
+];
+
+// Claude: Today's quest day as "YYYY-MM-DD" in New York time. Before QUEST_RESET_HOUR it's still yesterday's quest day.
+const nyClock = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+});
+function questDay(time = Date.now()) {
+    const parts = Object.fromEntries(nyClock.formatToParts(new Date(time)).map(p => [p.type, p.value]));
+    let day = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day));
+    if (Number(parts.hour) < QUEST_RESET_HOUR) day -= 86400000;
+    return new Date(day).toISOString().slice(0, 10);
+}
+
+// Claude: When the current quest day ends (to the minute), so the page can show a countdown.
+function nextQuestReset(now = Date.now()) {
+    const today = questDay(now);
+    let after = now;
+    while (questDay(after) === today) after += 3600000;
+    let before = after - 3600000;
+    while (after - before > 60000) {
+        const middle = before + Math.floor((after - before) / 2);
+        if (questDay(middle) === today) before = middle;
+        else after = middle;
+    }
+    // Claude: Quests always change on a whole minute, so this drops the leftover seconds.
+    return after - (after % 60000);
+}
+
+// Claude: A random number generator that always gives the same numbers for the same seed,
+// Claude: so every player (and every server restart) gets the same quests on the same day.
+function seededRandom(text) {
+    let seed = 2166136261;
+    for (const c of text) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
+    return () => {
+        seed = (seed + 0x6D2B79F5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+// Claude: The quests for one day. Remembered, so they're only worked out once per day.
+const questCache = new Map();
+function questsFor(day) {
+    if (questCache.has(day)) return questCache.get(day);
+    const random = seededRandom('quests ' + day);
+    const pool = QUEST_TYPES.slice();
+    const quests = [];
+    while (quests.length < DAILY_QUEST_COUNT && pool.length > 0) {
+        const type = pool.splice(Math.floor(random() * pool.length), 1)[0];
+        const goal = type.min + Math.floor(random() * (type.max - type.min + 1));
+        let fish = null;
+        if (type.rarity) {
+            const rarity = rarities.find(r => r.name === type.rarity);
+            if (!rarity || rarity.fish.length === 0) continue;
+            fish = rarity.fish[Math.floor(random() * rarity.fish.length)];
+        }
+        quests.push({
+            text: type.text.replace('{n}', goal).replace('{fish}', fish ? fish.name : 'fish'),
+            goal, reward: type.reward,
+            fishId: fish ? fish.id : null,
+            image: fish ? fish.image : null
+        });
+    }
+    questCache.clear();
+    questCache.set(day, quests);
+    return quests;
+}
+
+// Claude: A player's quest progress for today, from their saved record (or fresh if it's from another day).
+function dailyFrom(record, day) {
+    const saved = record && record.daily;
+    const count = questsFor(day).length;
+    if (saved && saved.day === day && Array.isArray(saved.progress) && Array.isArray(saved.claimed)) {
+        return {
+            day,
+            progress: Array.from({ length: count }, (_, i) => Number(saved.progress[i]) || 0),
+            claimed: Array.from({ length: count }, (_, i) => saved.claimed[i] === true)
+        };
+    }
+    return { day, progress: Array(count).fill(0), claimed: Array(count).fill(false) };
+}
+
 // Claude: ── Awards ────────────────────────────────────────────────────────────────────
 // Claude: Goals with one or more stages. The server works out progress from what it already knows (catches, upgrades),
 // Claude: and pays each stage only once per account, so editing the page can't claim or repeat them.
@@ -436,6 +532,33 @@ setInterval(() => {
     }
 }, 5 * 60000);
 
+// Claude: The shoreline, the same points as shorePoints in index.html (fractions of the game's width and height).
+// Claude: If you change one, change the other to match.
+const SHORE_POINTS = [
+    { x: 0.05, y: 0.63 },
+    { x: 0.25, y: 0.56 },
+    { x: 0.45, y: 0.52 },
+    { x: 0.60, y: 0.46 },
+    { x: 0.78, y: 0.52 },
+    { x: 0.92, y: 0.60 }
+];
+
+// Claude: How far down the water starts at a spot across the beach (normX goes from 0 on the left to 1 on the right).
+function shoreY(normX) {
+    for (let i = 0; i < SHORE_POINTS.length - 1; i++) {
+        const p1 = SHORE_POINTS[i], p2 = SHORE_POINTS[i + 1];
+        if (normX >= p1.x && normX <= p2.x) {
+            return p1.y + (normX - p1.x) / (p2.x - p1.x) * (p2.y - p1.y);
+        }
+    }
+    return 0.55;
+}
+
+// Claude: True if (x, y) is in the water, using the same rule as the page (a little below the shoreline).
+function inWater(x, y) {
+    return y > shoreY(x / GAME_WIDTH) * GAME_HEIGHT + 15;
+}
+
 // Claude: True if (x, y) is a real number inside the game area.
 function validSpot(x, y) {
     return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= GAME_WIDTH && y >= 0 && y <= GAME_HEIGHT;
@@ -505,6 +628,9 @@ wss.on('connection', (ws, req) => {
     // Claude: How many stages of each award this player has collected, and whether they've opened the Critterpedia. Saved for Discord users.
     let claimed = stagesFrom(null);
     let openedPedia = false;
+    // Claude: Today's quest progress. savedDay is which day is in the database, so a new day gets saved before progress is added.
+    let daily = dailyFrom(null, questDay());
+    let savedDay = null;
     // Claude: True between a cast and a catch, so each cast can only catch one fish.
     let casting = false;
 
@@ -545,6 +671,41 @@ wss.on('connection', (ws, req) => {
         };
     };
     // Claude: Every award with this player's progress, so the page can show progress, Collect or Completed.
+    // Claude: Starts a fresh set of quest progress when the quest day has changed.
+    const refreshDaily = () => {
+        const today = questDay();
+        if (daily.day !== today) daily = dailyFrom(null, today);
+        return questsFor(today);
+    };
+    // Claude: Saves a fresh quest day to the database before any progress for it is saved.
+    const saveDailyDay = async userId => {
+        if (savedDay === daily.day) return;
+        await usersDb.updateOne({ _id: userId }, { $set: { daily: { day: daily.day, progress: [...daily.progress], claimed: [...daily.claimed] } } });
+        savedDay = daily.day;
+    };
+    // Claude: Today's quests with this player's progress, and when they reset.
+    const sendQuests = () => {
+        const quests = refreshDaily();
+        if (ws.readyState !== 1) return;
+        ws.send(JSON.stringify({
+            type: 'quests',
+            resetsAt: nextQuestReset(),
+            quests: quests.map((q, i) => ({
+                text: q.text, goal: q.goal, reward: q.reward, image: q.image,
+                progress: Math.min(daily.progress[i], q.goal),
+                claimed: daily.claimed[i]
+            }))
+        }));
+    };
+    // Claude: Checks every minute whether the quest day changed, so players who stay online get the new quests at 5 AM.
+    let questDaySent = null;
+    const questTimer = setInterval(() => {
+        if (players[id] && questDay() !== questDaySent) {
+            questDaySent = questDay();
+            sendQuests();
+        }
+    }, 60000);
+
     const sendAwards = () => {
         const stats = awardStats();
         ws.send(JSON.stringify({
@@ -572,6 +733,8 @@ wss.on('connection', (ws, req) => {
             catches = fresh.catches || {};
             claimed = stagesFrom(fresh);
             openedPedia = fresh.openedPedia === true;
+            daily = dailyFrom(fresh, questDay());
+            savedDay = fresh.daily && fresh.daily.day === daily.day ? daily.day : null;
         }
     };
 
@@ -605,6 +768,8 @@ wss.on('connection', (ws, req) => {
                         .catch(err => console.error('Saving award stages failed:', err));
                 }
                 openedPedia = user.openedPedia === true;
+                daily = dailyFrom(user, questDay());
+                savedDay = user.daily && user.daily.day === daily.day ? daily.day : null;
                 // Claude: Same Discord account already playing somewhere else: disconnect that one.
                 const old = onlineUsers.get(user._id);
                 if (old && old.ws !== ws) kickConnection(old);
@@ -625,6 +790,8 @@ wss.on('connection', (ws, req) => {
             }));
             sendGear();
             sendAwards();
+            questDaySent = questDay();
+            sendQuests();
             // Claude: The label and rod are stored with the spot, so players who join later see everyone's names and rods.
             players[id] = { spot, label, rod: gear.rod };
             broadcast({ type: 'spawn', id, spot, label, rod: gear.rod }, ws);
@@ -634,7 +801,7 @@ wss.on('connection', (ws, req) => {
         if (!players[id]) return;
 
         if (data.type === 'cast') {
-            if (now - lastCastAt < CAST_COOLDOWN_MS || !validSpot(data.x, data.y)) return;
+            if (now - lastCastAt < CAST_COOLDOWN_MS || !validSpot(data.x, data.y) || !inWater(data.x, data.y)) return;
             lastCastAt = now;
             casting = true;
             // Claude: Every cast (or bobber move) restarts the wait for a bite.
@@ -668,12 +835,29 @@ wss.on('connection', (ws, req) => {
             biteAt = 0;
             casting = false;
             const fish = pickFish(equippedBobber().luck);
+            // Claude: Adds this fish to any of today's quests it counts for (any fish, or that exact fish), up to the goal.
+            const quests = refreshDaily();
+            if (user) {
+                try {
+                    await saveDailyDay(user._id);
+                } catch (err) {
+                    console.error('Saving the quest day failed:', err);
+                    return;
+                }
+            }
+            const questIncs = {};
+            quests.forEach((q, i) => {
+                if (daily.claimed[i] || daily.progress[i] >= q.goal) return;
+                if (q.fishId && q.fishId !== fish.id) return;
+                daily.progress[i]++;
+                questIncs['daily.progress.' + i] = 1;
+            });
             if (user) {
                 try {
                     // Claude: $inc adds to the saved total, so two open tabs (or the Discord bot) can't overwrite each other's bananas.
                     const updated = await usersDb.findOneAndUpdate(
                         { _id: user._id },
-                        { $inc: { bananas: fish.bananas, ['catches.' + fish.id]: 1 } },
+                        { $inc: { bananas: fish.bananas, ['catches.' + fish.id]: 1, ...questIncs } },
                         { returnDocument: 'after' }
                     );
                     // Claude: If their record was deleted while they were online, keep the old number instead of crashing.
@@ -693,6 +877,7 @@ wss.on('connection', (ws, req) => {
             // Claude: Tells everyone else what was caught, so it can show above this player's name.
             broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name, image: fish.image }, ws);
             sendAwards();
+            sendQuests();
             return;
         }
 
@@ -799,6 +984,46 @@ wss.on('connection', (ws, req) => {
             return;
         }
 
+        if (data.type === 'claim_quest') {
+            const i = data.index;
+            const quests = refreshDaily();
+            if (!Number.isInteger(i) || !quests[i]) return;
+            const quest = quests[i];
+            // Claude: Checks the quest is really finished, using the server's own count.
+            if (daily.claimed[i] || daily.progress[i] < quest.goal) return;
+            if (user) {
+                const field = 'daily.claimed.' + i;
+                try {
+                    await saveDailyDay(user._id);
+                    // Claude: Only pays if this quest is still unclaimed for today, checked inside the database,
+                    // Claude: so clicking Collect twice (or in two tabs) can't pay twice.
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id, 'daily.day': daily.day, [field]: { $ne: true } },
+                        { $set: { [field]: true }, $inc: { bananas: quest.reward } },
+                        { returnDocument: 'after' }
+                    );
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        sendGear();
+                        sendQuests();
+                        return;
+                    }
+                    bananas = updated.bananas;
+                    daily.claimed[i] = true;
+                } catch (err) {
+                    console.error('Collecting a quest failed:', err);
+                    return;
+                }
+            } else {
+                bananas += quest.reward;
+                daily.claimed[i] = true;
+            }
+            sendGear();
+            sendQuests();
+            ws.send(JSON.stringify({ type: 'quest_claimed', index: i, reward: quest.reward }));
+            return;
+        }
+
         if (data.type === 'claim_award') {
             const award = AWARDS.find(a => a.id === data.id);
             if (!award) return;
@@ -844,6 +1069,7 @@ wss.on('connection', (ws, req) => {
 
     ws.on('close', async () => {
         clearTimeout(biteTimer);
+        clearInterval(questTimer);
         // Claude: A kicked connection was already removed from the beach, so it isn't announced twice.
         if (players[id]) {
             delete players[id];
