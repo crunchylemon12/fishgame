@@ -324,7 +324,7 @@
             padding: 0;
             border: 3px solid black;
             border-radius: 12px;
-            background: #e6cfa7;
+            background: #d9bc8c;
             overflow-y: auto;
         }
         #shop-window::backdrop { background: rgba(0, 0, 0, 0.4); }
@@ -376,6 +376,7 @@
         .shop-item button.equipped {
             background: #7ed957;
             opacity: 1;
+            color: black;
         }
         #shop-rod .rod-picture { display: block; width: 110px; height: 110px; object-fit: contain; margin: 0 auto; }
         #shop-rod .rod-name { text-align: center; font-weight: bold; margin-bottom: 8px; }
@@ -389,7 +390,7 @@
             pointer-events: none;
         }
 
-        /* Claude: The Awards button, under the Critterpedia button. */
+        /* awards icon */
         #awards-btn {
             display: block;
             width: 64px;
@@ -400,7 +401,6 @@
             background: url('icons/icon_awards.png') no-repeat center/contain;
             cursor: pointer;
         }
-        /* Claude: Shown while an award is ready to collect. */
         #awards-btn.has-new {
             background-image: url('icons/icon_awards_new.png');
         }
@@ -409,14 +409,14 @@
                 background-image: url('icons/icon_awards_hl.png');
             }
         }
-        /* Claude: The Awards window. */
+        /* awards window */
         #awards-window {
             width: min(520px, 92vw);
             max-height: 85vh;
             padding: 0;
             border: 3px solid black;
             border-radius: 12px;
-            background: #fdf6dc;
+            background: #f5d76e;
             overflow-y: auto;
         }
         #awards-window::backdrop { background: rgba(0, 0, 0, 0.4); }
@@ -440,7 +440,7 @@
             padding: 4px 12px;
             border: 2px solid black;
             border-radius: 8px;
-            background: #fdf6dc;
+            background: #7ed957;
             cursor: pointer;
         }
         .award-status { font-weight: bold; white-space: nowrap; }
