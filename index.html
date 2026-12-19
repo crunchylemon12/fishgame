@@ -611,6 +611,62 @@
             overflow: hidden;
             flex-shrink: 0;
         }
+        /* leaderboard */
+        #leaderboard-btn {
+            display: block;
+            width: 64px;
+            height: 64px;
+            margin-top: 4px;
+            padding: 0;
+            border: none;
+            background: url('icons/icon_leaderboard.png') no-repeat center/contain;
+            cursor: pointer;
+        }
+        @media (hover: hover) {
+            #leaderboard-btn:hover { background-image: url('icons/icon_leaderboard_hl.png'); }
+        }
+        #leaderboard-window {
+            width: min(640px, 94vw);
+            max-height: 88vh;
+            padding: 0;
+            border: 3px solid black;
+            border-radius: 12px;
+            background: #f7a55a;
+            overflow-y: auto;
+        }
+        #leaderboard-window::backdrop { background: rgba(0, 0, 0, 0.4); }
+        .lb-inner { padding: 16px 20px; }
+        .lb-inner h2 { margin: 0 0 2px; text-align: center; }
+        .lb-inner h3 { margin: 0 0 6px; text-align: center; }
+        #lb-reset { text-align: center; margin: 0 0 10px; }
+        .lb-columns {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        @media (max-width: 600px) {
+            .lb-columns { grid-template-columns: 1fr; }
+        }
+        .lb-box {
+            background: white;
+            border: 2px solid black;
+            border-radius: 8px;
+            padding: 8px 10px;
+        }
+        .lb-catch { text-align: center; }
+        .lb-catch img { width: 100%; height: 70px; object-fit: contain; }
+        .lb-fish { font-weight: bold; }
+        .lb-row { display: flex; gap: 8px; padding: 2px 0; }
+        .lb-row .lb-place { width: 1.6em; font-weight: bold; }
+        .lb-row .lb-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .lb-row.me { font-weight: bold; color: #b34700; }
+        .lb-empty { text-align: center; color: #666; }
+
+
+        .catch-size { font-weight: bold; }
+        .catch-huge { color: #e67e00; font-weight: bold; font-size: 1.2em; }
+        .catch-record { color: #1a8f1a; font-weight: bold; }
 
     </style>
 
@@ -637,6 +693,7 @@
             <div id="clock"></div>
             <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
             <button id="awards-btn" title="Awards" onpointerdown="event.stopPropagation()" onclick="openAwards()"></button>
+            <button id="leaderboard-btn" title="Leaderboard" onpointerdown="event.stopPropagation()" onclick="openLeaderboard()"></button>
 
         </div>
         <div id="bananas">bananas: 0</div>
@@ -730,11 +787,29 @@
         </div>
     </dialog>
 
+    <dialog id="leaderboard-window" onpointerdown="if (event.target === this) closeLeaderboard()">
+        <div class="lb-inner">
+            <button class="shop-close" onclick="closeLeaderboard()">✕</button>
+            <h2>Leaderboard</h2>
+            <p id="lb-reset"></p>
+            <div class="lb-columns">
+                <div class="lb-box lb-catch"><h3>Biggest catch this week</h3><div id="lb-biggest"></div></div>
+                <div class="lb-box lb-catch"><h3>Rarest catch this week</h3><div id="lb-rarest"></div></div>
+            </div>
+            <div class="lb-columns">
+                <div class="lb-box"><h3>Most fish this week</h3><div id="lb-week"></div></div>
+                <div class="lb-box"><h3>Most fish all time</h3><div id="lb-alltime"></div></div>
+            </div>
+        </div>
+    </dialog>
+
     <dialog id="equip-confirm">
         <p id="equip-text"></p>
         <button onclick="equipJustBought()">Equip now</button>
         <button onclick="document.getElementById('equip-confirm').close()">Not now</button>
     </dialog>
+
+    
 
 
     <script>
@@ -1019,13 +1094,17 @@
 
         const LINE_SPEED = 250;
         const ZONE_MIN = 0.85, ZONE_MAX = 1.15;   // catch zone random adjustments
+                // Claude: The zone never starts closer than this to the left end, so there's always time to react (250 per second = 0.4s).
+        const ZONE_EARLIEST = 100;
+        // Claude: How big this fish's zone is compared to normal (from the server: smaller for Rare, Epic and Legendary).
+        let biteZone = 1;
         let pos = 0, zoneStart = 0, loop, active = false, startTime = 0, zoneWidth = 60, roundWidth = 60;
 
         function start() {
             pos = 0;
             active = true;
-            roundWidth = Math.round(zoneWidth * (ZONE_MIN + Math.random() * (ZONE_MAX - ZONE_MIN)));
-            zoneStart = 40 + Math.floor(Math.random() * (260 - roundWidth));
+            roundWidth = Math.round(zoneWidth * biteZone * (ZONE_MIN + Math.random() * (ZONE_MAX - ZONE_MIN)));
+            zoneStart = ZONE_EARLIEST + Math.floor(Math.random() * (296 - ZONE_EARLIEST - roundWidth));
             zone.style.width = roundWidth + 'px';
             zone.style.left = zoneStart + 'px';
             line.style.transform = 'translateX(0px)';
@@ -1104,14 +1183,16 @@
             };
             const giveUp = setTimeout(finish, FISH_LOAD_WAIT_SECONDS * 1000);
             loadFish(data.image,
-                img => { clearTimeout(giveUp); if (reeling) animateReel(castLine, bobber, hookedFish, rodTip, img, finish); },
+                img => { clearTimeout(giveUp); if (reeling) animateReel(castLine, bobber, hookedFish, rodTip, img, finish, data.ratio || 1); },
                 () => { clearTimeout(giveUp); finish(); });
         }
 
 
-        function animateReel(path, bob, fishEl, tip, img, done) {
-            const w = img.naturalWidth * FISH_SCALE;
-            const h = img.naturalHeight * FISH_SCALE;
+                
+        function animateReel(path, bob, fishEl, tip, img, done, sizeScale = 1) {
+            const scale = FISH_SCALE * Math.min(Math.max(sizeScale, 0.7), 1.6);
+            const w = img.naturalWidth * scale;
+            const h = img.naturalHeight * scale;
             fishEl.src = img.src;
             fishEl.style.width = w + 'px';
             fishEl.style.height = h + 'px';
@@ -1165,8 +1246,27 @@
             fishName.textContent = data.rarity + ' ' + data.fish;
             fishName.style.color = RARITY_COLORS[data.rarity] || 'black';
             fishName.style.fontWeight = 'bold';
+            if (data.huge) fishName.textContent = 'HUGE ' + fishName.textContent;
             msg.textContent = 'You caught a ';
-            msg.append(fishName, '! (+' + data.earned + ' bananas)');
+            msg.append(fishName, '!');
+            const size = document.createElement('div');
+            size.className = 'catch-size';
+            size.textContent = data.size + ' in';
+            const earned = document.createElement('div');
+            earned.textContent = '+' + (data.earned - (data.bonus || 0)) + ' bananas' + (data.bonus ? ' (+' + data.bonus + ' daily bonus)' : '');
+            msg.append(size, earned);
+            if (data.huge) {
+                const huge = document.createElement('div');
+                huge.className = 'catch-huge';
+                huge.textContent = 'HUGE! Extra bananas!';
+                msg.append(huge);
+            }
+            if (data.newRecord) {
+                const record = document.createElement('div');
+                record.className = 'catch-record';
+                record.textContent = 'New record!';
+                msg.append(record);
+            }
             const fishImg = document.getElementById('fish-img');
             fishImg.src = data.image;
             fishImg.alt = data.fish;
@@ -1220,6 +1320,8 @@
                 shopCatalog = data.shop;
                 pediaData = data.critterpedia;
                 myCatches = data.catches || {};
+                myRecords = data.records || {};
+                myName = data.name;
                 for (const section of pediaData) for (const f of section.fish) new Image().src = f.image;
                 if (!data.name) document.getElementById('pedia-guest').style.display = 'block';
                 spawnPlayer(data.spot, data.rod);
@@ -1239,6 +1341,7 @@
                 addOther(data.id, data.spot, data.label, data.rod);
             } else if (data.type === 'caught') {
                 myCatches[data.fishId] = data.count;
+                if (data.record) myRecords[data.fishId] = data.record;
                 if (pedia.open) renderPedia();
                 reelInCatch(data);
             } else if (data.type === 'kicked') {
@@ -1251,6 +1354,7 @@
                 reelIn();
                 document.getElementById('kicked').style.display = 'flex';
             } else if (data.type === 'bite') {
+                biteZone = data.zone || 1;
                 if (fishing && !active && !missTimer) showBite();
             } else if (data.type === 'cast' && others[data.id]) {
                 const o = others[data.id];
@@ -1259,7 +1363,7 @@
                 if (data.bobber) o.bobber.style.backgroundImage = `url('${data.bobber}')`;
             } else if (data.type === 'other_catch' && others[data.id]) {
                 const o = others[data.id];
-                o.catchTag.textContent = data.rarity + ' ' + data.fish;
+                o.catchTag.textContent = (data.huge ? 'HUGE ' : '') + data.rarity + ' ' + data.fish + (data.size ? ' ' + data.size + ' in' : '');
                 o.catchTag.style.color = RARITY_COLORS[data.rarity] || 'black';
                 o.catchTag.style.opacity = 1;
                 clearTimeout(o.catchTimer);
@@ -1267,7 +1371,7 @@
                 const finish = () => hideOtherLine(o);
                 if (o.tip && o.bobber.style.display === 'block') {
                     loadFish(data.image,
-                        img => { if (o.bobber.style.display === 'block') animateReel(o.line, o.bobber, o.hooked, o.tip, img, finish); },
+                        img => { if (o.bobber.style.display === 'block') animateReel(o.line, o.bobber, o.hooked, o.tip, img, finish, data.ratio || 1); },
                         finish);
                 }
             } else if (data.type === 'reel' && others[data.id]) {
@@ -1311,8 +1415,12 @@
             } else if (data.type === 'quests') {
                 questsData = data;
                 if (questsWindow.open) renderQuests();
+                updateStatus();
             } else if (data.type === 'quest_claimed') {
                 playSound('buy');
+            } else if (data.type === 'leaderboard') {
+                leaderboardData = data;
+                if (leaderboardWindow.open) renderLeaderboard();
             }
         };
         const RARITY_COLORS = {
@@ -1385,6 +1493,7 @@
 
         // critterpedia
         const pedia = document.getElementById('pedia');
+        let myRecords = {}, myName = null;
 
         function openPedia() {
             playSound('critterpedia');
@@ -1423,6 +1532,11 @@
                         const value = document.createElement('div');
                         value.textContent = f.bananas + ' bananas';
                         card.append(value);
+                        if (myRecords[f.id]) {
+                            const best = document.createElement('div');
+                            best.textContent = 'Biggest: ' + myRecords[f.id] + ' in';
+                            card.append(best);
+                        }
                     }
                     const amount = document.createElement('div');
                     amount.textContent = count ? 'x' + count : 'Uncaught';
@@ -1638,6 +1752,80 @@
         fitGame();
         window.addEventListener('resize', fitGame);
 
+        // Claude: ── Leaderboard ── The server sends it when the window opens (and at most every few seconds).
+        let leaderboardData = null;
+        const leaderboardWindow = document.getElementById('leaderboard-window');
+
+        function openLeaderboard() {
+            playSound('awards');
+            send({ type: 'get_leaderboard' });
+            renderLeaderboard();
+            leaderboardWindow.showModal();
+        }
+
+        function closeLeaderboard() {
+            leaderboardWindow.close();
+        }
+
+        // Claude: Fills one "catch of the week" box: picture, fish, size and who caught it.
+        function renderLeaderboardCatch(box, entry) {
+            box.textContent = '';
+            if (!entry) {
+                box.innerHTML = '<div class="lb-empty">Nobody yet this week!</div>';
+                return;
+            }
+            const img = document.createElement('img');
+            img.src = entry.image;
+            img.alt = entry.fish;
+            const fish = document.createElement('div');
+            fish.className = 'lb-fish';
+            fish.textContent = (entry.huge ? 'HUGE ' : '') + entry.rarity + ' ' + entry.fish;
+            fish.style.color = RARITY_COLORS[entry.rarity] || 'black';
+            const size = document.createElement('div');
+            size.textContent = entry.size + ' in';
+            const by = document.createElement('div');
+            by.textContent = 'by ' + entry.name;
+            box.append(img, fish, size, by);
+        }
+
+        // Claude: Fills one top-10 list. Your own name is highlighted.
+        function renderLeaderboardList(box, rows) {
+            box.textContent = '';
+            if (!rows || !rows.length) {
+                box.innerHTML = '<div class="lb-empty">Nobody yet!</div>';
+                return;
+            }
+            rows.forEach((r, i) => {
+                const row = document.createElement('div');
+                row.className = r.name === myName ? 'lb-row me' : 'lb-row';
+                const place = document.createElement('span');
+                place.className = 'lb-place';
+                place.textContent = (i + 1) + '.';
+                const name = document.createElement('span');
+                name.className = 'lb-name';
+                name.textContent = r.name;
+                const value = document.createElement('span');
+                value.textContent = r.value.toLocaleString();
+                row.append(place, name, value);
+                box.append(row);
+            });
+        }
+
+        function renderLeaderboard() {
+            if (!leaderboardData) {
+                document.getElementById('lb-reset').textContent = 'Loading...';
+                return;
+            }
+            const minutes = Math.max(0, Math.ceil((leaderboardData.resetsAt - Date.now()) / 60000));
+            const days = Math.floor(minutes / 1440), hours = Math.floor(minutes % 1440 / 60), mins = minutes % 60;
+            document.getElementById('lb-reset').textContent = 'Weekly results reset Sunday at 5 AM (in ' +
+                (days ? days + 'd ' : '') + (days || hours ? hours + 'h ' : '') + mins + 'm)';
+            renderLeaderboardCatch(document.getElementById('lb-biggest'), leaderboardData.biggest);
+            renderLeaderboardCatch(document.getElementById('lb-rarest'), leaderboardData.rarest);
+            renderLeaderboardList(document.getElementById('lb-week'), leaderboardData.thisWeek);
+            renderLeaderboardList(document.getElementById('lb-alltime'), leaderboardData.allTime);
+        }
+
         // Claude: Every award with your progress, as the server last sent it.
         let awardsData = [];
         const awardsWindow = document.getElementById('awards-window');
@@ -1752,6 +1940,7 @@
         for (const file of Object.values(BACKGROUNDS)) new Image().src = file;
         new Image().src = 'icons/icon_critterpedia_hl.png'
         new Image().src = 'shop_hl.png';
+        new Image().src = 'icons/icon_leaderboard_hl.png';
         for (const file of ['bait.png', 'bait_day.png', 'bait_hl.png', 'bait_day_hl.png']) new Image().src = file;
 
 
@@ -1798,8 +1987,10 @@
                 info.append(name, desc, amount);
                 const buttons = document.createElement('div');
                 buttons.className = 'bait-buttons';
-                const buy = shopButton('Buy (' + b.price.toLocaleString() + ')', gear.bananas < b.price, () => send({ type: 'buy_bait', id: b.id }));
+                const full = left >= b.uses;
+                const buy = shopButton('Buy (' + b.price.toLocaleString() + ')', full || gear.bananas < b.price, () => send({ type: 'buy_bait', id: b.id }));
                 buy.classList.add('buy');
+                if (full) buy.title = 'You can buy more when you have fewer than ' + b.uses + ' left';
                 buttons.append(buy);
                 if (inUse) buttons.append(shopButton('Stop using', false, () => send({ type: 'use_bait', id: null })));
                 else if (left) buttons.append(shopButton('Use', false, () => send({ type: 'use_bait', id: b.id })));
@@ -1823,9 +2014,9 @@
             const state = document.createElement('div');
             state.id = 'chum-state';
             state.textContent = active ? 'Active: ' + minutesSeconds(chumUntil - Date.now()) + ' left' : 'Not active';
-            info.append(name, desc, state);
-            const buy = shopButton((active ? 'Add ' + chum.minutes + ' min' : 'Buy') + ' (' + chum.price.toLocaleString() + ')',
-                gear.bananas < chum.price, () => send({ type: 'buy_chum' }));
+            info.append(name, desc, state);  
+            const buy = shopButton(active ? 'Active' : 'Buy (' + chum.price.toLocaleString() + ')',
+                active || gear.bananas < chum.price, () => send({ type: 'buy_chum' }));
             buy.classList.add('buy');
             row.append(info, buy);
             chumBox.append(row);
@@ -1838,6 +2029,7 @@
                 const b = shopCatalog.baits.find(x => x.id === gear.bait);
                 if (b) lines.push(b.name + ': ' + (gear.baits[b.id] || 0) + ' fish left');
             }
+            if (questsData && questsData.bonusLeft > 0) lines.push('Daily bonus: ' + questsData.bonusLeft + ' fish left (+' + questsData.bonus.bananas + ' each)');
             const active = chumUntil > Date.now();
             if (active) lines.push('Quicker bites end in: ' + minutesSeconds(chumUntil - Date.now()));
             document.getElementById('status').innerText = lines.join('\n');

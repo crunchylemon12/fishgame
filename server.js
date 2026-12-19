@@ -15,6 +15,8 @@ const db = mongo.db('fishing');
 const usersDb = db.collection('users');
 const sessionsDb = db.collection('sessions');
 const loginsDb = db.collection('logins');
+// Claude: weekly holds one record per week: { _id: week's start date, biggest: {...}, rarest: {...} } for the leaderboard.
+const weeklyDb = db.collection('weekly');
 
 // Claude: How long a login lasts: about 6 months (182 days), in seconds.
 const SESSION_SECONDS = 60 * 60 * 24 * 182;
@@ -30,7 +32,8 @@ const wss = new WebSocketServer({ server, maxPayload: 1024 });
 // Claude: A catch picks a rarity first (by weight), then one fish from that rarity at random.
 // Claude: To change the odds, edit a weight. Weights don't need to add up to 100; each one is its share of the total.
 // Claude: Each fish has its own banana value, so two fish of the same rarity can be worth different amounts.
-// Claude: To add a fish, put its picture in the "fish" folder and add one line to the right rarity: { id: '...', name: '...', bananas: 3, image: 'fish/....png' }.
+// Claude: To add a fish, put its picture in the "fish" folder and add one line to the right rarity: { id: '...', name: '...', bananas: 3, size: [10, 20], image: 'fish/....png' }.
+// Claude: size is the fish's normal size range in inches (smallest, biggest).
 // Claude: The id is how catches are saved in the database, so give each fish its own and never change it once people have caught it
 // Claude: (renaming the fish is fine). Use only letters, numbers and _ in ids: no dots or $.
 // Claude: The Critterpedia lists fish in the same order as here.
@@ -38,21 +41,21 @@ const wss = new WebSocketServer({ server, maxPayload: 1024 });
 // Claude: So with a 2x luck bobber, Uncommon is x2, Rare x4, Epic x8 and Legendary x16 (before the odds are re-totaled).
 const rarities = [
     { name: 'Common', weight: 64, luckPower: 0, fish: [
-        { id: 'smbass', name: 'Smallmouth Bass', bananas: 3, image: 'fish/1_smbass.png' },
-        { id: 'btrout', name: 'Brown Trout', bananas: 4, image: 'fish/1_btrout.png' }
+        { id: 'smbass', name: 'Smallmouth Bass', bananas: 3, size: [8, 20], image: 'fish/1_smbass.png' },
+        { id: 'btrout', name: 'Brown Trout', bananas: 4, size: [10, 26], image: 'fish/1_btrout.png' }
     ] },
     { name: 'Uncommon', weight: 25, luckPower: 1, fish: [
-        { id: 'carp', name: 'Carp', bananas: 5, image: 'fish/2_carp.png' },
-        { id: 'rtrout', name: 'Rainbow Trout', bananas: 8, image: 'fish/2_rtrout.png' }
+        { id: 'carp', name: 'Carp', bananas: 5, size: [12, 30], image: 'fish/2_carp.png' },
+        { id: 'rtrout', name: 'Rainbow Trout', bananas: 8, size: [10, 24], image: 'fish/2_rtrout.png' }
     ] },
     { name: 'Rare', weight: 10, luckPower: 2, fish: [
-        { id: 'eel', name: 'Eel', bananas: 15, image: 'fish/3_eel.png' }
+        { id: 'eel', name: 'Eel', bananas: 15, size: [16, 40], image: 'fish/3_eel.png' }
     ] },
     { name: 'Epic', weight: 0.95, luckPower: 3, fish: [
-        { id: 'catfish', name: 'Catfish', bananas: 70, image: 'fish/4_catfish.png' }
+        { id: 'catfish', name: 'Catfish', bananas: 70, size: [15, 45], image: 'fish/4_catfish.png' }
     ] },
     { name: 'Legendary', weight: 0.05, luckPower: 4, fish: [
-        { id: 'sturgeon', name: 'Sturgeon', bananas: 600, image: 'fish/5_sturgeon.png' }
+        { id: 'sturgeon', name: 'Sturgeon', bananas: 600, size: [40, 90], image: 'fish/5_sturgeon.png' }
     ] }
 ];
 
@@ -76,8 +79,29 @@ function pickFish(luck = 1, boost = {}) {
         .map(r => ({ rarity: r, weight: r.weight * Math.pow(luck, r.luckPower || 0) * (boost[r.name] || 1) }));
     const rarity = pickWeighted(choices).rarity;
     const fish = rarity.fish[Math.floor(Math.random() * rarity.fish.length)];
-    return { id: fish.id, rarity: rarity.name, bananas: fish.bananas, name: fish.name, image: fish.image };
+    return { id: fish.id, rarity: rarity.name, bananas: fish.bananas, name: fish.name, image: fish.image, sizeRange: fish.size || [10, 20] };
 }
+
+// Claude: ── Fish sizes ──
+// Claude: Every catch gets a size within its fish's range, usually near the middle.
+// Claude: After the fish is picked, there's a HUGE_CHANCE it's huge: bigger than its normal biggest, and worth more bananas.
+const HUGE_CHANCE = 0.04;
+const HUGE_BANANAS = 2.5;            // Claude: A huge fish is worth this many times its normal bananas (rounded).
+const HUGE_SIZE = [1.15, 1.4];       // Claude: A huge fish is this many times bigger than the normal biggest.
+
+// Claude: Rolls a size (in inches, one decimal) and whether the fish is huge.
+// Claude: ratio is the size compared to an average one of that fish, so the game can draw big ones bigger.
+function rollSize(range) {
+    const [min, max] = range;
+    const huge = Math.random() < HUGE_CHANCE;
+    const size = huge
+        ? max * (HUGE_SIZE[0] + Math.random() * (HUGE_SIZE[1] - HUGE_SIZE[0]))
+        : min + (max - min) * (Math.random() + Math.random()) / 2;
+    return { size: Math.round(size * 10) / 10, huge, ratio: size / ((min + max) / 2) };
+}
+
+// Claude: How much smaller the minigame's green zone is for rarer fish (1 = normal size). Kept small on purpose.
+const ZONE_BY_RARITY = { Rare: 0.95, Epic: 0.9, Legendary: 0.85 };
 
 // Claude: Every fish, grouped by rarity. Sent to players so the Critterpedia can show uncaught fish as silhouettes.
 const critterpedia = rarities.map(r => ({
@@ -132,7 +156,8 @@ const RODS = [
 // Claude: ── Bait ──────────────────────────────────────────────────────────────────────
 // Claude: Personal baits are bought in packs and used up one per fish caught. Only one is in use at a time.
 // Claude: luck multiplies the bobber's luck; boost multiplies single rarities (3 = three times as likely, before re-totaling).
-// Claude: uses is how many fish one purchase lasts. Never change an id once people have bought it.
+// Claude: uses is how many fish one purchase lasts. You can only buy a bait while you have fewer than uses left of it.
+// Claude: Never change an id once people have bought it.
 const BAITS = [
     { id: 'worms',  name: 'Worms',       desc: 'A little extra luck on every fish',             price: 25,  uses: 40, luck: 1.1 },
     { id: 'lure',   name: 'Shiny Lure',  desc: 'Rare fish bite three times as often',           price: 50,  uses: 30, boost: { Rare: 3 } },
@@ -140,11 +165,13 @@ const BAITS = [
 ];
 
 // Claude: Chum is for the whole server: anyone can buy it, and everyone online gets quicker bites until it runs out.
-// Claude: Buying more while it's active adds time, but the effect doesn't get stronger.
+// Claude: It can't be bought again until it has run out.
 // Claude: waitMultiplier shortens every wait for a bite (0.6 = 40% shorter).
 const CHUM = { name: 'Chum', desc: 'Quicker bites for everyone on the beach', price: 200, minutes: 10, waitMultiplier: 0.6 };
 // Claude: When the current chum runs out (a time in milliseconds; 0 or in the past = no chum). Resets if the server restarts.
 let chumUntil = 0;
+// Claude: True while someone's chum purchase is being saved, so two people can't buy it at the same moment.
+let chumBuying = false;
 const chumActive = () => Date.now() < chumUntil;
 
 // Claude: Sent to every player so the shop and bait windows can list items, prices and effects.
@@ -171,6 +198,9 @@ function gearFrom(record) {
 // Claude: To add a quest type, add a line. In text, {n} becomes the amount and {fish} becomes the fish's name.
 // Claude: Leave out rarity for quests where any fish counts. reward is the bananas for finishing it.
 const QUEST_RESET_HOUR = 5;
+// Claude: Daily bonus: the first DAILY_BONUS.fish fish each quest day give DAILY_BONUS.bananas extra bananas each.
+// Claude: It resets with the quests (5 AM New York time). Unused bonus fish don't carry over to the next day.
+const DAILY_BONUS = { fish: 20, bananas: 5 };
 const DAILY_QUEST_COUNT = 2;
 const QUEST_TYPES = [
     { text: 'I\'m hungry. Can you catch me {n} fish?',   min: 15, max: 20, reward: 100 },
@@ -254,10 +284,12 @@ function dailyFrom(record, day) {
         return {
             day,
             progress: Array.from({ length: count }, (_, i) => Number(saved.progress[i]) || 0),
-            claimed: Array.from({ length: count }, (_, i) => saved.claimed[i] === true)
+            claimed: Array.from({ length: count }, (_, i) => saved.claimed[i] === true),
+            bonus: Math.max(0, Number(saved.bonus) || 0)
         };
     }
-    return { day, progress: Array(count).fill(0), claimed: Array(count).fill(false) };
+    // Claude: bonus counts how many of today's bonus fish have been used.
+    return { day, progress: Array(count).fill(0), claimed: Array(count).fill(false), bonus: 0 };
 }
 
 // Claude: ── Awards ────────────────────────────────────────────────────────────────────
@@ -290,6 +322,23 @@ const AWARDS = [
         { name: 'Catch your first Epic fish',      goal: 1, reward: 100,  progress: s => s.epicsCaught },
         { name: 'Catch your first Legendary fish', goal: 1, reward: 1000, progress: s => s.legendariesCaught }
     ] },
+    { id: 'baiter', legacy: [], stages: [
+        { name: 'Buy your first bait',         goal: 1,    reward: 25,   progress: s => s.baitsBought },
+        { name: 'Catch 100 fish using bait',   goal: 100,  reward: 100,  progress: s => s.baitFish },
+        { name: 'Catch 500 fish using bait',   goal: 500,  reward: 300,  progress: s => s.baitFish },
+        { name: 'Catch 2,000 fish using bait', goal: 2000, reward: 1000, progress: s => s.baitFish }
+    ] },
+    { id: 'chummer', legacy: [], stages: [
+        { name: 'Chum the water for everyone', goal: 1,  reward: 50,  progress: s => s.chumsBought },
+        { name: 'Chum the water 10 times',     goal: 10, reward: 300, progress: s => s.chumsBought }
+    ] },
+    { id: 'questor', legacy: [], stages: [
+        { name: 'Finish a daily quest',     goal: 1,   reward: 50,   progress: s => s.questsDone },
+        { name: 'Finish 10 daily quests',   goal: 10,  reward: 200,  progress: s => s.questsDone },
+        { name: 'Finish 30 daily quests',   goal: 30,  reward: 500,  progress: s => s.questsDone },
+        { name: 'Finish 100 daily quests',  goal: 100, reward: 1500, progress: s => s.questsDone },
+        { name: 'Finish 365 daily quests',  goal: 365, reward: 5000, progress: s => s.questsDone }
+    ] },
     { id: 'pedia', legacy: ['open_pedia'], stages: [
         { name: 'Open the Critterpedia', goal: 1, reward: 25, progress: s => (s.openedPedia ? 1 : 0) }
     ] }
@@ -319,6 +368,68 @@ function caughtOfRarity(catches, rarityName) {
 // Claude: Adds up every number in an object, ignoring anything that isn't a number.
 function sumOf(obj) {
     return Object.values(obj || {}).reduce((total, n) => total + (Number(n) || 0), 0);
+}
+
+// Claude: ── Leaderboard ───────────────────────────────────────────────────────────────
+// Claude: Weeks start Sunday at QUEST_RESET_HOUR (5 AM New York time). Only Discord players are on it (guests aren't saved).
+// Claude: It's worked out at most once every LEADERBOARD_SECONDS and shared, so many players opening it doesn't slow the database.
+const LEADERBOARD_SIZE = 10;
+const LEADERBOARD_SECONDS = 30;
+let leaderboardCache = null, leaderboardAt = 0;
+
+// Claude: This week's id: the date of the Sunday it started, like "2026-12-13".
+function weekKey(time = Date.now()) {
+    const day = new Date(questDay(time) + 'T00:00:00Z');
+    day.setUTCDate(day.getUTCDate() - day.getUTCDay());
+    return day.toISOString().slice(0, 10);
+}
+
+// Claude: When this week's leaderboard resets (the next Sunday's quest reset).
+function nextWeekReset(now = Date.now()) {
+    const week = weekKey(now);
+    let t = nextQuestReset(now);
+    while (weekKey(t) === week) t = nextQuestReset(t + 1000);
+    return t;
+}
+
+// Claude: Rarities from most common to rarest, for comparing catches.
+const rarityRank = name => rarities.findIndex(r => r.name === name);
+
+// Claude: Saves a catch as this week's biggest or rarest, if it beats the current one.
+// Claude: The check happens inside the database, so two catches at the same moment can't overwrite a better one.
+async function recordWeeklyCatch(entry) {
+    const week = weekKey();
+    await weeklyDb.updateOne({ _id: week }, { $setOnInsert: { createdAt: new Date() } }, { upsert: true });
+    const biggest = await weeklyDb.updateOne(
+        { _id: week, $or: [{ biggest: null }, { 'biggest.size': { $lt: entry.size } }] },
+        { $set: { biggest: entry } }
+    );
+    // Claude: Rarest is the rarest rarity; between two of the same rarity, the bigger one.
+    const score = rarityRank(entry.rarity) * 100000 + entry.size;
+    const rarest = await weeklyDb.updateOne(
+        { _id: week, $or: [{ rarest: null }, { 'rarest.score': { $lt: score } }] },
+        { $set: { rarest: { ...entry, score } } }
+    );
+    if (biggest.modifiedCount || rarest.modifiedCount) leaderboardAt = 0;
+}
+
+async function getLeaderboard() {
+    if (leaderboardCache && Date.now() - leaderboardAt < LEADERBOARD_SECONDS * 1000) return leaderboardCache;
+    const week = weekKey();
+    // Claude: The top players by one saved number, highest first.
+    const top = async (filter, field, read) => (await usersDb.find(filter, { projection: { name: 1, [field]: 1 } })
+        .sort({ [field]: -1 }).limit(LEADERBOARD_SIZE).toArray())
+        .map(u => ({ name: u.name, value: read(u) }));
+    const records = await weeklyDb.findOne({ _id: week });
+    leaderboardCache = {
+        resetsAt: nextWeekReset(),
+        thisWeek: await top({ 'weekly.week': week, 'weekly.fish': { $gt: 0 } }, 'weekly.fish', u => u.weekly.fish),
+        allTime: await top({ fishCaught: { $gt: 0 } }, 'fishCaught', u => u.fishCaught),
+        biggest: records && records.biggest ? records.biggest : null,
+        rarest: records && records.rarest ? records.rarest : null
+    };
+    leaderboardAt = Date.now();
+    return leaderboardCache;
 }
 
 // Claude: Reads one cookie from a request. Cookies arrive as a single "a=1; b=2" string.
@@ -658,6 +769,24 @@ wss.on('connection', (ws, req) => {
     let savedDay = null;
     // Claude: True between a cast and a catch, so each cast can only catch one fish.
     let casting = false;
+    // Claude: The fish on the line: picked when it bites (so the minigame can be harder for rare fish), caught if the player wins.
+    let hookedFish = null;
+    // Claude: This player's biggest of each fish, by fish id (in inches). Saved for Discord users.
+    let records = {};
+    // Claude: Counts for awards: bait packs bought, fish caught using bait, chums bought, daily quests finished. Saved for Discord users.
+    let counts = { baitsBought: 0, baitFish: 0, chumsBought: 0, questsDone: 0 };
+    const countsFrom = record => ({
+        baitsBought: Number(record && record.baitsBought) || 0,
+        baitFish: Number(record && record.baitFish) || 0,
+        chumsBought: Number(record && record.chumsBought) || 0,
+        questsDone: Number(record && record.questsDone) || 0
+    });
+    // Claude: Which week this player's weekly fish count in the database belongs to (so a new week starts from 0).
+    let savedWeek = null;
+    // Claude: When this player last asked for the leaderboard, to stop spam.
+    let lastLeaderboardAt = 0;
+    // Claude: True while a join is being set up, so a second join message can't start another one.
+    let joining = false;
 
     // Claude: Helpers for this player's equipped items and upgrade levels.
     const equippedBobber = () => BOBBERS.find(b => b.id === gear.bobber) || BOBBERS[0];
@@ -693,7 +822,8 @@ wss.on('connection', (ws, req) => {
             bestUpgradeLevel: Math.max(0, ...all.map(u => u.level)),
             // Claude: The most upgrades maxed on any one rod (3 means a Basic Rod with everything at max).
             mostUpgradesMaxed: Math.max(0, ...rodLevels.map(rod => rod.filter(u => u.level >= u.max).length)),
-            openedPedia
+            openedPedia,
+            ...counts
         };
     };
     // Claude: Every award with this player's progress, so the page can show progress, Collect or Completed.
@@ -706,7 +836,7 @@ wss.on('connection', (ws, req) => {
     // Claude: Saves a fresh quest day to the database before any progress for it is saved.
     const saveDailyDay = async userId => {
         if (savedDay === daily.day) return;
-        await usersDb.updateOne({ _id: userId }, { $set: { daily: { day: daily.day, progress: [...daily.progress], claimed: [...daily.claimed] } } });
+        await usersDb.updateOne({ _id: userId }, { $set: { daily: { day: daily.day, progress: [...daily.progress], claimed: [...daily.claimed], bonus: daily.bonus } } });
         savedDay = daily.day;
     };
     // Claude: Today's quests with this player's progress, and when they reset.
@@ -716,6 +846,8 @@ wss.on('connection', (ws, req) => {
         ws.send(JSON.stringify({
             type: 'quests',
             resetsAt: nextQuestReset(),
+            bonusLeft: Math.max(0, DAILY_BONUS.fish - daily.bonus),
+            bonus: DAILY_BONUS,
             quests: quests.map((q, i) => ({
                 text: q.text, goal: q.goal, reward: q.reward, image: q.image,
                 progress: Math.min(daily.progress[i], q.goal),
@@ -759,8 +891,10 @@ wss.on('connection', (ws, req) => {
             catches = fresh.catches || {};
             claimed = stagesFrom(fresh);
             openedPedia = fresh.openedPedia === true;
+            counts = countsFrom(fresh);
             daily = dailyFrom(fresh, questDay());
             savedDay = fresh.daily && fresh.daily.day === daily.day ? daily.day : null;
+            records = fresh.records || {};
         }
     };
 
@@ -782,7 +916,8 @@ wss.on('connection', (ws, req) => {
         const user = await userReady;
 
         if (data.type === 'join') {
-            if (players[id]) return;
+            if (players[id] || joining) return;
+            joining = true;
             if (user) {
                 bananas = user.bananas;
                 catches = user.catches || {};
@@ -794,8 +929,19 @@ wss.on('connection', (ws, req) => {
                         .catch(err => console.error('Saving award stages failed:', err));
                 }
                 openedPedia = user.openedPedia === true;
+                counts = countsFrom(user);
+                savedWeek = user.weekly && user.weekly.week === weekKey() ? weekKey() : null;
                 daily = dailyFrom(user, questDay());
                 savedDay = user.daily && user.daily.day === daily.day ? daily.day : null;
+                records = user.records || {};
+                // Claude: Players from before the leaderboard get their totals counted from their Critterpedia, once.
+                if (user.fishCaught == null) {
+                    try {
+                        await usersDb.updateOne({ _id: user._id, fishCaught: null }, { $set: { fishCaught: sumOf(catches) } });
+                    } catch (err) {
+                        console.error('Counting leaderboard totals failed:', err);
+                    }
+                }
                 // Claude: Same Discord account already playing somewhere else: disconnect that one.
                 const old = onlineUsers.get(user._id);
                 if (old && old.ws !== ws) kickConnection(old);
@@ -812,6 +958,7 @@ wss.on('connection', (ws, req) => {
                 bananas,
                 critterpedia,
                 catches,
+                records,
                 shop: shopCatalog,
                 chumUntil: chumActive() ? chumUntil : 0
             }));
@@ -822,6 +969,7 @@ wss.on('connection', (ws, req) => {
             // Claude: The label and rod are stored with the spot, so players who join later see everyone's names and rods.
             players[id] = { spot, label, rod: gear.rod };
             broadcast({ type: 'spawn', id, spot, label, rod: gear.rod }, ws);
+            joining = false;
             return;
         }
 
@@ -834,9 +982,15 @@ wss.on('connection', (ws, req) => {
             // Claude: Every cast (or bobber move) restarts the wait for a bite.
             clearTimeout(biteTimer);
             biteAt = 0;
+            hookedFish = null;
             biteTimer = setTimeout(() => {
                 biteAt = Date.now();
-                if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'bite' }));
+                // Claude: The fish is picked now, using the bobber and bait in use at the moment it bites.
+                const bait = BAITS.find(b => b.id === gear.bait && gear.baits[b.id] > 0) || null;
+                const fish = pickFish(equippedBobber().luck * (bait && bait.luck ? bait.luck : 1), (bait && bait.boost) || {});
+                hookedFish = { ...fish, ...rollSize(fish.sizeRange), baitId: bait ? bait.id : null };
+                // Claude: Only the zone size is sent, not the fish, so players can't tell what bit before catching it.
+                if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'bite', zone: ZONE_BY_RARITY[fish.rarity] || 1 }));
             }, (() => {
                 // Claude: A random wait between the shortest and longest for this player's Faster Bites level.
                 const [shortest, longest] = upgradeValue('wait');
@@ -852,6 +1006,7 @@ wss.on('connection', (ws, req) => {
 
         if (data.type === 'reel') {
             casting = false;
+            hookedFish = null;
             clearTimeout(biteTimer);
             biteAt = 0;
             broadcast({ type: 'reel', id }, ws);
@@ -863,10 +1018,14 @@ wss.on('connection', (ws, req) => {
             if (!casting || !biteAt || now - biteAt > upgradeValue('window') * 1000 + CATCH_EXTRA_MS) return;
             biteAt = 0;
             casting = false;
-            // Claude: The bait in use (if any) adds its luck and rarity boosts, and one use of it is spent on this fish.
-            const bait = BAITS.find(b => b.id === gear.bait && gear.baits[b.id] > 0) || null;
-            const fish = pickFish(equippedBobber().luck * (bait && bait.luck ? bait.luck : 1), (bait && bait.boost) || {});
+            const fish = hookedFish;
+            hookedFish = null;
+            if (!fish) return;
+            // Claude: One use of the bait that attracted this fish is spent (if there's any left).
+            const bait = fish.baitId && gear.baits[fish.baitId] > 0 ? BAITS.find(b => b.id === fish.baitId) : null;
             const baitInc = bait ? { ['baits.' + bait.id]: -1 } : {};
+            // Claude: Huge fish are worth more; the daily bonus adds a little to each of the first fish of the day.
+            const fishBananas = fish.huge ? Math.round(fish.bananas * HUGE_BANANAS) : fish.bananas;
             // Claude: Adds this fish to any of today's quests it counts for (any fish, or that exact fish), up to the goal.
             const quests = refreshDaily();
             if (user) {
@@ -878,6 +1037,18 @@ wss.on('connection', (ws, req) => {
                 }
             }
             const questIncs = {};
+            let bonus = 0;
+            if (daily.bonus < DAILY_BONUS.fish) {
+                bonus = DAILY_BONUS.bananas;
+                daily.bonus++;
+                questIncs['daily.bonus'] = 1;
+            }
+            const earned = fishBananas + bonus;
+            const newRecord = fish.size > (Number(records[fish.id]) || 0);
+            if (newRecord) records[fish.id] = fish.size;
+            // Claude: Fish caught with bait count toward the bait award.
+            if (bait) counts.baitFish++;
+            const awardIncs = bait ? { baitFish: 1 } : {};
             quests.forEach((q, i) => {
                 if (daily.claimed[i] || daily.progress[i] >= q.goal) return;
                 if (q.fishId && q.fishId !== fish.id) return;
@@ -886,10 +1057,25 @@ wss.on('connection', (ws, req) => {
             });
             if (user) {
                 try {
+                    // Claude: A new week starts this player's weekly count from 0 before this fish is added.
+                    const week = weekKey();
+                    if (savedWeek !== week) {
+                        await usersDb.updateOne({ _id: user._id, 'weekly.week': { $ne: week } }, { $set: { weekly: { week, fish: 0 } } });
+                        savedWeek = week;
+                    }
+                } catch (err) {
+                    console.error('Starting the weekly count failed:', err);
+                    return;
+                }
+                try {
                     // Claude: $inc adds to the saved total, so two open tabs (or the Discord bot) can't overwrite each other's bananas.
                     const updated = await usersDb.findOneAndUpdate(
                         { _id: user._id },
-                        { $inc: { bananas: fish.bananas, ['catches.' + fish.id]: 1, ...questIncs, ...baitInc } },
+                        {
+                            $inc: { bananas: earned, ['catches.' + fish.id]: 1, fishCaught: 1, 'weekly.fish': 1, ...awardIncs, ...questIncs, ...baitInc },
+                            // Claude: $max only saves the size if it's bigger than their saved record.
+                            $max: { ['records.' + fish.id]: fish.size }
+                        },
                         { returnDocument: 'after' }
                     );
                     // Claude: If their record was deleted while they were online, keep the old number instead of crashing.
@@ -897,22 +1083,30 @@ wss.on('connection', (ws, req) => {
                         bananas = updated.bananas;
                         catches = updated.catches || catches;
                         gear = gearFrom(updated);
+                        records = updated.records || records;
                     }
+                    // Claude: Might be this week's biggest or rarest catch on the leaderboard.
+                    recordWeeklyCatch({ name: user.name, fish: fish.name, fishId: fish.id, rarity: fish.rarity, image: fish.image, size: fish.size, huge: fish.huge, at: Date.now() })
+                        .catch(err => console.error('Saving a weekly record failed:', err));
                 } catch (err) {
                     console.error('Saving a catch failed:', err);
                     return;
                 }
             } else {
-                bananas += fish.bananas;
+                bananas += earned;
                 catches[fish.id] = (catches[fish.id] || 0) + 1;
                 if (bait) {
                     gear.baits[bait.id]--;
                     if (gear.baits[bait.id] <= 0) gear.bait = null;
                 }
             }
-            ws.send(JSON.stringify({ type: 'caught', fishId: fish.id, count: catches[fish.id] || 1, rarity: fish.rarity, fish: fish.name, image: fish.image, earned: fish.bananas, bananas }));
+            ws.send(JSON.stringify({
+                type: 'caught', fishId: fish.id, count: catches[fish.id] || 1, rarity: fish.rarity, fish: fish.name, image: fish.image,
+                earned, bonus, bananas,
+                size: fish.size, huge: fish.huge, ratio: fish.ratio, newRecord, record: records[fish.id]
+            }));
             // Claude: Tells everyone else what was caught, so it can show above this player's name.
-            broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name, image: fish.image }, ws);
+            broadcast({ type: 'other_catch', id, rarity: fish.rarity, fish: fish.name, image: fish.image, size: fish.size, huge: fish.huge, ratio: fish.ratio }, ws);
             if (bait) sendGear();
             sendAwards();
             sendQuests();
@@ -956,23 +1150,26 @@ wss.on('connection', (ws, req) => {
         if (data.type === 'buy_bait') {
             const item = BAITS.find(b => b.id === data.id);
             if (!item) return;
+            // Claude: No stocking up: only allowed while they have fewer than one pack's worth left.
+            if (gear.baits[item.id] >= item.uses) return shopError('You still have ' + gear.baits[item.id] + ' ' + item.name + ' left.');
             // Claude: A newly bought bait goes into use if no other bait is in use.
             const useNow = !gear.bait;
             if (user) {
                 try {
                     // Claude: Only goes through if they have enough bananas, checked inside the database.
                     const updated = await usersDb.findOneAndUpdate(
-                        { _id: user._id, bananas: { $gte: item.price } },
-                        { $inc: { bananas: -item.price, ['baits.' + item.id]: item.uses }, ...(useNow ? { $set: { bait: item.id } } : {}) },
+                        { _id: user._id, bananas: { $gte: item.price }, ['baits.' + item.id]: { $not: { $gte: item.uses } } },
+                        { $inc: { bananas: -item.price, ['baits.' + item.id]: item.uses, baitsBought: 1 }, ...(useNow ? { $set: { bait: item.id } } : {}) },
                         { returnDocument: 'after' }
                     );
                     if (!updated) {
                         await reloadUser(user._id);
                         sendGear();
-                        return shopError('Not enough bananas.');
+                        return shopError(gear.baits[item.id] >= item.uses ? 'You still have ' + gear.baits[item.id] + ' ' + item.name + ' left.' : 'Not enough bananas.');
                     }
                     bananas = updated.bananas;
                     gear = gearFrom(updated);
+                    counts = countsFrom(updated);
                 } catch (err) {
                     console.error('Buying bait failed:', err);
                     return shopError('Something went wrong. Please try again.');
@@ -981,9 +1178,11 @@ wss.on('connection', (ws, req) => {
                 if (bananas < item.price) return shopError('Not enough bananas.');
                 bananas -= item.price;
                 gear.baits[item.id] += item.uses;
+                counts.baitsBought++;
                 if (useNow) gear.bait = item.id;
             }
             sendGear();
+            sendAwards();
             ws.send(JSON.stringify({ type: 'bought', kind: 'bait', id: item.id }));
             return;
         }
@@ -1006,11 +1205,14 @@ wss.on('connection', (ws, req) => {
         }
 
         if (data.type === 'buy_chum') {
-            if (user) {
-                try {
+            // Claude: Chum can't be bought while it's still going (or while someone else's purchase is being saved).
+            if (chumActive() || chumBuying) return shopError('Chum is already active.');
+            chumBuying = true;
+            try {
+                if (user) {
                     const updated = await usersDb.findOneAndUpdate(
                         { _id: user._id, bananas: { $gte: CHUM.price } },
-                        { $inc: { bananas: -CHUM.price } },
+                        { $inc: { bananas: -CHUM.price, chumsBought: 1 } },
                         { returnDocument: 'after' }
                     );
                     if (!updated) {
@@ -1019,17 +1221,20 @@ wss.on('connection', (ws, req) => {
                         return shopError('Not enough bananas.');
                     }
                     bananas = updated.bananas;
-                } catch (err) {
-                    console.error('Buying chum failed:', err);
-                    return shopError('Something went wrong. Please try again.');
+                } else {
+                    if (bananas < CHUM.price) return shopError('Not enough bananas.');
+                    bananas -= CHUM.price;
                 }
-            } else {
-                if (bananas < CHUM.price) return shopError('Not enough bananas.');
-                bananas -= CHUM.price;
+                chumUntil = Date.now() + CHUM.minutes * 60000;
+                counts.chumsBought++;
+            } catch (err) {
+                console.error('Buying chum failed:', err);
+                return shopError('Something went wrong. Please try again.');
+            } finally {
+                chumBuying = false;
             }
-            // Claude: Adds time to the chum that's already going (or starts it now). The effect itself doesn't stack.
-            chumUntil = Math.max(Date.now(), chumUntil) + CHUM.minutes * 60000;
             sendGear();
+            sendAwards();
             broadcast({ type: 'chum', until: chumUntil, by: players[id].label });
             return;
         }
@@ -1118,7 +1323,7 @@ wss.on('connection', (ws, req) => {
                     // Claude: so clicking Collect twice (or in two tabs) can't pay twice.
                     const updated = await usersDb.findOneAndUpdate(
                         { _id: user._id, 'daily.day': daily.day, [field]: { $ne: true } },
-                        { $set: { [field]: true }, $inc: { bananas: quest.reward } },
+                        { $set: { [field]: true }, $inc: { bananas: quest.reward, questsDone: 1 } },
                         { returnDocument: 'after' }
                     );
                     if (!updated) {
@@ -1129,6 +1334,7 @@ wss.on('connection', (ws, req) => {
                     }
                     bananas = updated.bananas;
                     daily.claimed[i] = true;
+                    counts.questsDone++;
                 } catch (err) {
                     console.error('Collecting a quest failed:', err);
                     return;
@@ -1136,9 +1342,11 @@ wss.on('connection', (ws, req) => {
             } else {
                 bananas += quest.reward;
                 daily.claimed[i] = true;
+                counts.questsDone++;
             }
             sendGear();
             sendQuests();
+            sendAwards();
             ws.send(JSON.stringify({ type: 'quest_claimed', index: i, reward: quest.reward }));
             return;
         }
@@ -1180,6 +1388,18 @@ wss.on('connection', (ws, req) => {
             sendGear();
             sendAwards();
             ws.send(JSON.stringify({ type: 'award_claimed', id: award.id, reward: stage.reward }));
+            return;
+        }
+
+        if (data.type === 'get_leaderboard') {
+            // Claude: At most once every 5 seconds per player.
+            if (now - lastLeaderboardAt < 5000) return;
+            lastLeaderboardAt = now;
+            try {
+                ws.send(JSON.stringify({ type: 'leaderboard', ...(await getLeaderboard()) }));
+            } catch (err) {
+                console.error('Loading the leaderboard failed:', err);
+            }
             return;
         }
 
@@ -1228,5 +1448,7 @@ const PORT = process.env.PORT || 3000;
 mongo.connect().then(async () => {
     await ensureExpiryRule(sessionsDb, SESSION_SECONDS);
     await ensureExpiryRule(loginsDb, LOGIN_SECONDS);
+    // Claude: Old weekly records are deleted after a year.
+    await ensureExpiryRule(weeklyDb, 60 * 60 * 24 * 366);
     server.listen(PORT, () => console.log('Listening on port ' + PORT));
 });
