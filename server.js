@@ -543,6 +543,8 @@ app.use(async (req, res, next) => {
     next();
 });
 
+
+app.get('/ping', (req, res) => res.type('text').send('ok'));
 app.use(express.static(__dirname));
 
 // Claude: Step 1 of login: remembers this login, then sends the player to Discord.
