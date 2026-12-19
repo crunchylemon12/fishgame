@@ -962,6 +962,7 @@
         const REEL_SECONDS = 0.7;
         const TURN_PART = 0.15;   
         const FISH_SCALE = 0.12;
+        const FISH_LOAD_WAIT_SECONDS = 1.5;   // waiting for fish pic before skipping reel in
         const CATCH_SHOW_SECONDS = 3;
         const hookedFish = document.getElementById('hooked-fish');
         let reeling = false, catchWait = null;
@@ -984,9 +985,10 @@
                 reelIn();
                 showCatch(data);
             };
+            const giveUp = setTimeout(finish, FISH_LOAD_WAIT_SECONDS * 1000);
             loadFish(data.image,
-                img => { if (reeling) animateReel(castLine, bobber, hookedFish, rodTip, img, finish); },
-                finish);
+                img => { clearTimeout(giveUp); if (reeling) animateReel(castLine, bobber, hookedFish, rodTip, img, finish); },
+                () => { clearTimeout(giveUp); finish(); });
         }
 
 
@@ -1101,6 +1103,7 @@
                 shopCatalog = data.shop;
                 pediaData = data.critterpedia;
                 myCatches = data.catches || {};
+                for (const section of pediaData) for (const f of section.fish) new Image().src = f.image;
                 if (!data.name) document.getElementById('pedia-guest').style.display = 'block';
                 spawnPlayer(data.spot, data.rod);
                 document.getElementById('my-label').textContent = data.label;
