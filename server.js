@@ -49,7 +49,8 @@ const rarities = [
         { id: 'rtrout', name: 'Rainbow Trout', bananas: 8, size: [10, 24], image: 'fish/2_rtrout.png' }
     ] },
     { name: 'Rare', weight: 10, luckPower: 2, fish: [
-        { id: 'eel', name: 'Eel', bananas: 15, size: [16, 40], image: 'fish/3_eel.png' }
+        { id: 'eel', name: 'Eel', bananas: 15, size: [16, 40], image: 'fish/3_eel.png' },
+        { id: 'koi', name: 'Koi', bananas: 16, size: [10, 28], image: 'fish/3_koi.png'}
     ] },
     { name: 'Epic', weight: 0.95, luckPower: 3, fish: [
         { id: 'catfish', name: 'Catfish', bananas: 70, size: [15, 45], image: 'fish/4_catfish.png' }
