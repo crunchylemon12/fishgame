@@ -1757,7 +1757,7 @@
         const leaderboardWindow = document.getElementById('leaderboard-window');
 
         function openLeaderboard() {
-            playSound('awards');
+            //playSound('awards'); change to award sound?
             send({ type: 'get_leaderboard' });
             renderLeaderboard();
             leaderboardWindow.showModal();
