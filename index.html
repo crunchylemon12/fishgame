@@ -1820,7 +1820,7 @@
             if (!contractsData) return;
             const wait = contractsData.cooldownUntil - Date.now();
             note.textContent = wait > 0 ? 'You can take a new contract in ' + minutesSeconds(wait)
-                : contractsData.active ? 'Working on one contract at a time.' : 'Pick a contract to work on!';
+                : contractsData.active ? 'Working on contract for kitty!' : 'How will you feed meh?';
             for (const [level, c] of Object.entries(contractsData.offers)) {
                 const isActive = contractsData.active === level;
                 const row = document.createElement('div');
