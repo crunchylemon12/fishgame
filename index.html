@@ -85,7 +85,6 @@
         }
         #top-left {
             left: 10px;
-            /* Claude: The empty space in this box lets clicks through to the shop behind it; only the text and buttons catch clicks. */
             pointer-events: none;
         }
         #top-left > * {
@@ -668,6 +667,56 @@
         .lb-row.me { font-weight: bold; color: #b34700; }
         .lb-empty { text-align: center; color: #666; }
 
+        /* - contracts - */
+        .quests-inner h3 { margin: 14px 0 4px; text-align: center; }
+        #contracts-note { text-align: center; margin: 0 0 8px; }
+        #contracts-error { text-align: center; margin: 0 0 6px; color: red; min-height: 1.2em; }
+        .contract-level { font-size: 13px; font-weight: bold; }
+        .contract-level.easy { color: #1a8f1a; }
+        .contract-level.medium { color: #e67e00; }
+        .contract-level.hard { color: #c0392b; }
+        .contract-row.active { background: #e3f7d6; }
+        .contract-worms { color: #b8865b; font-weight: bold; }
+        .contract-right { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+        .quest-row button:disabled { opacity: 0.5; cursor: default; }
+        .quest-row button.cancel { background: #f3f3f3; }
+        #contract-bar {
+            position: absolute;
+            top: 8px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 1;
+            display: none;
+            width: 240px;
+            height: 22px;
+            border: 2px solid black;
+            border-radius: 12px;
+            background: rgba(255, 255, 255, 0.85);
+            overflow: hidden;
+            cursor: pointer;
+        }
+        #contract-fill {
+            position: absolute;
+            top: 0;
+            left: 0;
+            bottom: 0;
+            width: 0;
+            background: #7ed957;
+            transition: width 0.3s;
+        }
+        #contract-bar.done #contract-fill { background: gold; }
+        #contract-text {
+            position: relative;
+            text-align: center;
+            line-height: 22px;
+            font-size: 13px;
+            font-weight: bold;
+            color: black;
+            white-space: nowrap;
+        }
+        #game.portrait #contract-bar { width: 200px; top: 46px; }
+        .shop-item.milestone { border-color: #d4a000; }
+
 
         .catch-size { font-weight: bold; }
         .catch-huge { color: #e67e00; font-weight: bold; font-size: 1.2em; }
@@ -683,6 +732,7 @@
                 <div id="shop" title="Shop" onpointerdown="event.stopPropagation()" onclick="openShop()"></div>
                 <div id="bait" title="Bait" onpointerdown="event.stopPropagation()" onclick="openBait()"></div>
                 <div id="status"></div>
+                <div id="contract-bar" title="Contract" onpointerdown="event.stopPropagation()" onclick="openQuests()"><div id="contract-fill"></div><div id="contract-text"></div></div>
                 <div id="quests" title="Quests" onpointerdown="event.stopPropagation()" onclick="openQuests()"></div>
         <svg id="line-svg">
             <path id="cast-line" stroke="black" stroke-width="2" fill="none" />
@@ -775,6 +825,10 @@
             <p id="quests-reset"></p>
             <p id="quests-guest" class="guest-warning"><a href="/login">Log in to Discord</a> to save your progress!</p>
             <div id="quests-list"></div>
+            <h3>Contracts</h3>
+            <p id="contracts-note"></p>
+            <p id="contracts-error"></p>
+            <div id="contracts-list"></div>
         </div>
     </dialog>
 
@@ -1412,6 +1466,7 @@
             } else if (data.type === 'shop_error') {
                 document.getElementById('shop-error').textContent = data.message;
                 document.getElementById('bait-error').textContent = data.message;
+                document.getElementById('contracts-error').textContent = data.message;
             } else if (data.type === 'chum') {
                 chumUntil = data.until;
                 if (data.by === myLabel) playSound('buy');
@@ -1433,6 +1488,13 @@
             } else if (data.type === 'leaderboard') {
                 leaderboardData = data;
                 if (leaderboardWindow.open) renderLeaderboard();
+            } else if (data.type === 'contracts') {
+                contractsData = data;
+                document.getElementById('contracts-error').textContent = '';
+                if (questsWindow.open) renderContracts();
+                updateContractBar();
+            } else if (data.type === 'contract_claimed') {
+                playSound('buy');
             }
         };
         const RARITY_COLORS = {
@@ -1650,6 +1712,7 @@
                     ? shopButton('MAX', true)
                     : shopButton('Upgrade (' + up.costs[level].toLocaleString() + ')', gear.bananas < up.costs[level],
                         () => send({ type: 'buy_upgrade', stat }));
+                if (level >= max / 2) row.classList.add('milestone');
                 row.append(info, button);
                 rodBox.append(row);
             }
@@ -1683,6 +1746,7 @@
 
         function openQuests() {
             playSound('quests');
+            document.getElementById('contracts-error').textContent = '';
             renderQuests();
             questsWindow.showModal();
         }
@@ -1741,6 +1805,95 @@
                 row.append(info, right);
                 list.append(row);
             });
+            renderContracts();
+        }
+
+        // Claude: ── Contracts ── What the server last sent: the 3 offers, which one is active, progress and any wait after cancelling.
+        let contractsData = null;
+        // Claude: Cancelling takes two taps ("Cancel", then "Sure?"), so it can't happen by accident.
+        let cancelArmed = false;
+
+        function renderContracts() {
+            const list = document.getElementById('contracts-list');
+            const note = document.getElementById('contracts-note');
+            list.textContent = '';
+            if (!contractsData) return;
+            const wait = contractsData.cooldownUntil - Date.now();
+            note.textContent = wait > 0 ? 'You can take a new contract in ' + minutesSeconds(wait)
+                : contractsData.active ? 'Working on one contract at a time.' : 'Pick a contract to work on!';
+            for (const [level, c] of Object.entries(contractsData.offers)) {
+                const isActive = contractsData.active === level;
+                const row = document.createElement('div');
+                row.className = isActive ? 'quest-row contract-row active' : 'quest-row contract-row';
+                const info = document.createElement('div');
+                info.className = 'quest-info';
+                const tag = document.createElement('div');
+                tag.className = 'contract-level ' + level;
+                tag.textContent = c.name;
+                const name = document.createElement('div');
+                name.className = 'quest-name';
+                name.textContent = c.text;
+                const reward = document.createElement('div');
+                reward.textContent = '+' + c.reward.toLocaleString() + ' bananas';
+                // Claude: Bonus worms are shown in light brown.
+                if (c.worms) {
+                    const worms = document.createElement('span');
+                    worms.className = 'contract-worms';
+                    worms.textContent = ' +' + c.worms + ' worms';
+                    reward.append(worms);
+                }
+                info.append(tag, name, reward);
+                const right = document.createElement('div');
+                right.className = 'contract-right';
+                if (isActive) {
+                    const progress = document.createElement('div');
+                    progress.className = 'quest-status';
+                    progress.textContent = contractsData.progress + '/' + c.goal;
+                    right.append(progress);
+                    if (contractsData.progress >= c.goal) {
+                        const collect = document.createElement('button');
+                        collect.textContent = 'Collect';
+                        // Claude: The server checks the contract again before paying.
+                        collect.onclick = () => send({ type: 'claim_contract' });
+                        right.append(collect);
+                    } else {
+                        const cancel = document.createElement('button');
+                        cancel.className = 'cancel';
+                        cancel.textContent = cancelArmed ? 'Sure?' : 'Cancel';
+                        cancel.onclick = () => {
+                            if (!cancelArmed) { cancelArmed = true; renderContracts(); return; }
+                            cancelArmed = false;
+                            send({ type: 'cancel_contract' });
+                        };
+                        right.append(cancel);
+                    }
+                } else {
+                    const accept = document.createElement('button');
+                    accept.textContent = 'Accept';
+                    accept.disabled = !!contractsData.active || wait > 0;
+                    accept.onclick = () => send({ type: 'accept_contract', level });
+                    right.append(accept);
+                }
+                row.append(info, right);
+                list.append(row);
+            }
+        }
+
+        // Claude: The progress bar at the top of the screen while a contract is active. Tapping it opens the Quests window.
+        function updateContractBar() {
+            const bar = document.getElementById('contract-bar');
+            const c = contractsData && contractsData.active && contractsData.offers[contractsData.active];
+            if (!c) {
+                bar.style.display = 'none';
+                cancelArmed = false;
+                return;
+            }
+            const done = contractsData.progress >= c.goal;
+            bar.style.display = 'block';
+            bar.classList.toggle('done', done);
+            document.getElementById('contract-fill').style.width = Math.min(100, contractsData.progress / c.goal * 100) + '%';
+            document.getElementById('contract-text').textContent = done ? 'Contract done! Collect it at Quests'
+                : c.text + ': ' + contractsData.progress + '/' + c.goal;
         }
 
         // adjusts game for phone screens
@@ -2050,6 +2203,7 @@
                 return div;
             }));
             game.classList.toggle('chummed', active);
+            if (questsWindow.open && contractsData && contractsData.cooldownUntil > Date.now() - 1500) renderContracts();
             const state = document.getElementById('chum-state');
             if (state) state.textContent = active ? 'Active: ' + minutesSeconds(chumUntil - Date.now()) + ' left' : 'Not active';
         }

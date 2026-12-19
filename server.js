@@ -119,8 +119,8 @@ const critterpedia = rarities.map(r => ({
 const BOBBERS = [
     { id: 'red',     name: 'Red Bobber',     price: 0,      luck: 1,    image: 'items/bobbers/bobber1.png' },
     { id: 'green',   name: 'Green Bobber',   price: 600,   luck: 1.15, image: 'items/bobbers/bobber2.png' },
-    { id: 'yellow',  name: 'Yellow Bobber',  price: 2500,   luck: 1.3,  image: 'items/bobbers/bobber3.png' },
-    { id: 'purple',  name: 'Purple Bobber',  price: 8000,   luck: 1.5,  image: 'items/bobbers/bobber4.png' },
+    { id: 'yellow',  name: 'Yellow Bobber',  price: 1800,   luck: 1.3,  image: 'items/bobbers/bobber3.png' },
+    { id: 'purple',  name: 'Purple Bobber',  price: 6000,   luck: 1.5,  image: 'items/bobbers/bobber4.png' },
     { id: 'golden',  name: 'Golden Bobber',  price: 22000,  luck: 1.75, image: 'items/bobbers/bobber5.png' },
     { id: 'diamond', name: 'Diamond Bobber', price: 60000,  luck: 2.05, image: 'items/bobbers/bobber6.png' },
     { id: 'galaxy',  name: 'Galaxy Bobber',  price: 185000, luck: 2.4,  image: 'items/bobbers/bobber7.png' }
@@ -138,18 +138,19 @@ const RODS = [
         // image for player
         held: { image: 'items/rods/rod1_p.png', width: 185, size: 85, handle: [27, 151], tip: [113, 9] },
         upgrades: {
+        // Claude: 10 levels each. Early levels are cheap, later ones cost more; level 10 is the same as the old level 5.
         wait:   { name: 'Faster Bites', desc: 'Average wait for a bite',
-                  values: [[5, 25], [4.8, 23.8], [4.6, 22.6], [4.4, 21.4], [4.2, 20.2], [4, 19]],
-                  labels: ['15s', '14.3s', '13.6s', '12.9s', '12.2s', '11.5s'],
-                  costs: [400, 700, 1000, 1500, 2000] },
+                  values: [[5, 25], [4.9, 24.4], [4.8, 23.8], [4.7, 23.2], [4.6, 22.6], [4.5, 22], [4.4, 21.4], [4.3, 20.8], [4.2, 20.2], [4.1, 19.6], [4, 19]],
+                  labels: ['15s', '14.65s', '14.3s', '13.95s', '13.6s', '13.25s', '12.9s', '12.55s', '12.2s', '11.85s', '11.5s'],
+                  costs: [150, 200, 250, 350, 450, 550, 700, 850, 1000, 1100] },
         bar:    { name: 'Bigger Catch Zone', desc: 'Wider green zone in the minigame',
-                  values: [60, 64, 68, 72, 76, 80],
-                  labels: ['60 wide', '64 wide', '68 wide', '72 wide', '76 wide', '80 wide'],
-                  costs: [200, 350, 800, 1200, 1500] },
+                  values: [60, 62, 64, 66, 68, 70, 72, 74, 76, 78, 80],
+                  labels: ['60 wide', '62 wide', '64 wide', '66 wide', '68 wide', '70 wide', '72 wide', '74 wide', '76 wide', '78 wide', '80 wide'],
+                  costs: [80, 120, 180, 250, 330, 420, 520, 600, 700, 850] },
         window: { name: 'Quick Reflexes', desc: 'More time to tap after the !',
-                  values: [1.2, 1.4, 1.6, 1.8, 2.0, 2.2],
-                  labels: ['1.2s', '1.4s', '1.6s', '1.8s', '2.0s', '2.2s'],
-                  costs: [50, 100, 250, 500, 700] }
+                  values: [1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.1, 2.2],
+                  labels: ['1.2s', '1.3s', '1.4s', '1.5s', '1.6s', '1.7s', '1.8s', '1.9s', '2.0s', '2.1s', '2.2s'],
+                  costs: [25, 40, 60, 90, 120, 160, 200, 250, 300, 355] }
     } }
 ];
 
@@ -208,6 +209,54 @@ const QUEST_TYPES = [
     { text: '{n} {fish} would hit the spot right now...', min: 2,  max: 4, reward: 100, rarity: 'Uncommon' },
     { text: 'I could go for {n} {fish}, could you help me?', min: 5, max: 8, reward: 100, rarity: 'Common' }
 ];
+
+// Claude: ── Contracts ─────────────────────────────────────────────────────────────────
+// Claude: The kitty always offers one Easy, one Medium and one Hard contract. A player works on one at a time,
+// Claude: as many as they like each day. Rewards match how long each one takes, so doing lots of Easy ones isn't better than Hard ones.
+// Claude: goals: one is picked at random for each new offer, with a random amount between min and max.
+// Claude: rarity: only fish of that rarity count (leave it out for any fish). worms: free Worms added on top of the bananas.
+// Claude: Cancelling is allowed, but then the player waits CONTRACT_CANCEL_SECONDS before taking another one.
+const CONTRACT_CANCEL_SECONDS = 3 * 60;
+const CONTRACTS = {
+    easy:   { name: 'Easy',   reward: 50,  worms: 0,  goals: [
+        { min: 25, max: 30 }, { rarity: 'Uncommon', min: 6, max: 8 }, { rarity: 'Rare', min: 2, max: 3 } ] },
+    medium: { name: 'Medium', reward: 125, worms: 5,  goals: [
+        { min: 65, max: 80 }, { rarity: 'Uncommon', min: 16, max: 20 }, { rarity: 'Rare', min: 6, max: 8 } ] },
+    hard:   { name: 'Hard',   reward: 280, worms: 10, goals: [
+        { min: 130, max: 150 }, { rarity: 'Uncommon', min: 32, max: 38 }, { rarity: 'Rare', min: 13, max: 16 } ] }
+};
+const CONTRACT_LEVELS = Object.keys(CONTRACTS);
+
+// Claude: A new random contract offer for one difficulty: { rarity (or null for any fish), goal }.
+function newContractOffer(level) {
+    const goals = CONTRACTS[level].goals;
+    const g = goals[Math.floor(Math.random() * goals.length)];
+    return { rarity: g.rarity || null, goal: g.min + Math.floor(Math.random() * (g.max - g.min + 1)) };
+}
+
+// Claude: A player's contracts from their saved record, with any missing or broken offers replaced by new ones.
+// Claude: offers: one per difficulty. active: the difficulty being worked on (or null). progress: fish counted so far.
+// Claude: cooldownUntil: after cancelling, no new contract until this time (milliseconds).
+function contractsFrom(record) {
+    const saved = record && record.contracts && typeof record.contracts === 'object' ? record.contracts : {};
+    const offers = {};
+    for (const level of CONTRACT_LEVELS) {
+        const o = saved.offers && saved.offers[level];
+        const valid = o && Number.isInteger(o.goal) && o.goal > 0 && (o.rarity === null || rarities.some(r => r.name === o.rarity));
+        offers[level] = valid ? { rarity: o.rarity, goal: o.goal } : newContractOffer(level);
+    }
+    return {
+        offers,
+        active: CONTRACT_LEVELS.includes(saved.active) ? saved.active : null,
+        progress: Math.max(0, Number(saved.progress) || 0),
+        cooldownUntil: Number(saved.cooldownUntil) || 0
+    };
+}
+
+// Claude: How a contract is written in the Quests window and the progress bar.
+function contractText(offer) {
+    return 'Catch ' + offer.goal + ' ' + (offer.rarity ? offer.rarity + ' ' : '') + 'fish';
+}
 
 // Claude: Today's quest day as "YYYY-MM-DD" in New York time. Before QUEST_RESET_HOUR it's still yesterday's quest day.
 const nyClock = new Intl.DateTimeFormat('en-US', {
@@ -315,7 +364,7 @@ const AWARDS = [
     ] },
     { id: 'upgrader', legacy: ['first_upgrade'], stages: [
         { name: 'Buy your first rod upgrade',  goal: 1, reward: 100,  progress: s => s.upgradesBought },
-        { name: 'Get any rod upgrade to level 5', goal: 5, reward: 500, progress: s => s.bestUpgradeLevel },
+        { name: 'Get any rod upgrade to level 10', goal: 10, reward: 500, progress: s => s.bestUpgradeLevel },
         { name: 'Fully max out a fishing rod', goal: 3, reward: 1500, progress: s => s.mostUpgradesMaxed }
     ] },
     { id: 'lucky', legacy: [], stages: [
@@ -781,6 +830,8 @@ wss.on('connection', (ws, req) => {
         chumsBought: Number(record && record.chumsBought) || 0,
         questsDone: Number(record && record.questsDone) || 0
     });
+    // Claude: This player's contracts (see CONTRACTS). Saved for Discord users.
+    let contracts = contractsFrom(null);
     // Claude: Which week this player's weekly fish count in the database belongs to (so a new week starts from 0).
     let savedWeek = null;
     // Claude: When this player last asked for the leaderboard, to stop spam.
@@ -895,8 +946,30 @@ wss.on('connection', (ws, req) => {
             daily = dailyFrom(fresh, questDay());
             savedDay = fresh.daily && fresh.daily.day === daily.day ? daily.day : null;
             records = fresh.records || {};
+            contracts = contractsFrom(fresh);
         }
     };
+    // Claude: The contracts the kitty is offering, which one is active and how far along it is.
+    const sendContracts = () => {
+        if (ws.readyState !== 1) return;
+        const offers = {};
+        for (const level of CONTRACT_LEVELS) {
+            const c = CONTRACTS[level], o = contracts.offers[level];
+            offers[level] = { name: c.name, text: contractText(o), goal: o.goal, reward: c.reward, worms: c.worms };
+        }
+        ws.send(JSON.stringify({
+            type: 'contracts', offers, active: contracts.active,
+            progress: contracts.active ? Math.min(contracts.progress, contracts.offers[contracts.active].goal) : 0,
+            cooldownUntil: contracts.cooldownUntil
+        }));
+    };
+    // Claude: Saves the whole contracts record (after accepting, cancelling or collecting), only if it's still in the state
+    // Claude: the server expected, so two tabs can't both do it. Returns the updated user, or null if it changed meanwhile.
+    const saveContracts = (userId, expectActive, update) => usersDb.findOneAndUpdate(
+        { _id: userId, 'contracts.active': expectActive },
+        update,
+        { returnDocument: 'after' }
+    );
 
     // Claude: For the spam limits: messages in the current second, and when this player last cast.
     let windowStart = 0, messageCount = 0, lastCastAt = 0;
@@ -934,6 +1007,15 @@ wss.on('connection', (ws, req) => {
                 daily = dailyFrom(user, questDay());
                 savedDay = user.daily && user.daily.day === daily.day ? daily.day : null;
                 records = user.records || {};
+                contracts = contractsFrom(user);
+                // Claude: Saves new contract offers the first time (or if any were missing), so they don't change on every visit.
+                if (JSON.stringify(user.contracts) !== JSON.stringify(contracts)) {
+                    try {
+                        await usersDb.updateOne({ _id: user._id }, { $set: { contracts } });
+                    } catch (err) {
+                        console.error('Saving contracts failed:', err);
+                    }
+                }
                 // Claude: Players from before the leaderboard get their totals counted from their Critterpedia, once.
                 if (user.fishCaught == null) {
                     try {
@@ -966,6 +1048,7 @@ wss.on('connection', (ws, req) => {
             sendAwards();
             questDaySent = questDay();
             sendQuests();
+            sendContracts();
             // Claude: The label and rod are stored with the spot, so players who join later see everyone's names and rods.
             players[id] = { spot, label, rod: gear.rod };
             broadcast({ type: 'spawn', id, spot, label, rod: gear.rod }, ws);
@@ -1055,6 +1138,16 @@ wss.on('connection', (ws, req) => {
                 daily.progress[i]++;
                 questIncs['daily.progress.' + i] = 1;
             });
+            // Claude: Counts toward the active contract, if this fish fits it.
+            let contractCounted = false;
+            if (contracts.active) {
+                const offer = contracts.offers[contracts.active];
+                if (contracts.progress < offer.goal && (!offer.rarity || offer.rarity === fish.rarity)) {
+                    contracts.progress++;
+                    questIncs['contracts.progress'] = 1;
+                    contractCounted = true;
+                }
+            }
             if (user) {
                 try {
                     // Claude: A new week starts this player's weekly count from 0 before this fish is added.
@@ -1084,6 +1177,7 @@ wss.on('connection', (ws, req) => {
                         catches = updated.catches || catches;
                         gear = gearFrom(updated);
                         records = updated.records || records;
+                        contracts = contractsFrom(updated);
                     }
                     // Claude: Might be this week's biggest or rarest catch on the leaderboard.
                     recordWeeklyCatch({ name: user.name, fish: fish.name, fishId: fish.id, rarity: fish.rarity, image: fish.image, size: fish.size, huge: fish.huge, at: Date.now() })
@@ -1110,6 +1204,7 @@ wss.on('connection', (ws, req) => {
             if (bait) sendGear();
             sendAwards();
             sendQuests();
+            if (contractCounted) sendContracts();
             return;
         }
 
@@ -1388,6 +1483,106 @@ wss.on('connection', (ws, req) => {
             sendGear();
             sendAwards();
             ws.send(JSON.stringify({ type: 'award_claimed', id: award.id, reward: stage.reward }));
+            return;
+        }
+
+        if (data.type === 'accept_contract') {
+            const level = data.level;
+            if (typeof level !== 'string' || !CONTRACT_LEVELS.includes(level)) return;
+            if (contracts.active) return shopError('Finish or cancel your current contract first.');
+            if (now < contracts.cooldownUntil) return shopError('You can take a new contract soon.');
+            const next = { ...contracts, active: level, progress: 0 };
+            if (user) {
+                try {
+                    const updated = await saveContracts(user._id, null, { $set: { contracts: next } });
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        return sendContracts();
+                    }
+                    contracts = contractsFrom(updated);
+                } catch (err) {
+                    console.error('Accepting a contract failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            } else {
+                contracts = next;
+            }
+            sendContracts();
+            return;
+        }
+
+        if (data.type === 'cancel_contract') {
+            const level = contracts.active;
+            if (!level) return;
+            // Claude: The cancelled contract is replaced by a new one, and there's a short wait before taking another.
+            const next = {
+                offers: { ...contracts.offers, [level]: newContractOffer(level) },
+                active: null, progress: 0,
+                cooldownUntil: Date.now() + CONTRACT_CANCEL_SECONDS * 1000
+            };
+            if (user) {
+                try {
+                    const updated = await saveContracts(user._id, level, { $set: { contracts: next } });
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        return sendContracts();
+                    }
+                    contracts = contractsFrom(updated);
+                } catch (err) {
+                    console.error('Cancelling a contract failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            } else {
+                contracts = next;
+            }
+            sendContracts();
+            return;
+        }
+
+        if (data.type === 'claim_contract') {
+            const level = contracts.active;
+            if (!level) return;
+            const offer = contracts.offers[level];
+            // Claude: Checks the contract is really finished, using the server's own count.
+            if (contracts.progress < offer.goal) return;
+            const info = CONTRACTS[level];
+            const next = { offers: { ...contracts.offers, [level]: newContractOffer(level) }, active: null, progress: 0, cooldownUntil: 0 };
+            // Claude: Free worms go into use if no other bait is in use.
+            const useWorms = info.worms > 0 && !gear.bait;
+            if (user) {
+                try {
+                    // Claude: Only pays if this contract is still active and finished in the database, so Collect can't pay twice.
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id, 'contracts.active': level, 'contracts.progress': { $gte: offer.goal } },
+                        {
+                            $set: { contracts: next, ...(useWorms ? { bait: 'worms' } : {}) },
+                            $inc: { bananas: info.reward, ...(info.worms ? { 'baits.worms': info.worms } : {}) }
+                        },
+                        { returnDocument: 'after' }
+                    );
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        sendGear();
+                        return sendContracts();
+                    }
+                    bananas = updated.bananas;
+                    gear = gearFrom(updated);
+                    contracts = contractsFrom(updated);
+                } catch (err) {
+                    console.error('Collecting a contract failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            } else {
+                bananas += info.reward;
+                if (info.worms) {
+                    gear.baits.worms += info.worms;
+                    if (useWorms) gear.bait = 'worms';
+                }
+                contracts = next;
+            }
+            sendGear();
+            sendContracts();
+            ws.send(JSON.stringify({ type: 'contract_claimed', reward: info.reward, worms: info.worms }));
             return;
         }
 
