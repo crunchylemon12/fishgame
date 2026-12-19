@@ -354,6 +354,11 @@
         }
         #game.portrait #status { left: 150px; }
 
+        /* daily bonus text */
+        .daily-bonus { color: gold; font-weight: bold; }
+
+        #msg .daily-bonus { color: #e0a000; }
+
       
         #water-glow {
             position: absolute;
@@ -1253,7 +1258,14 @@
             size.className = 'catch-size';
             size.textContent = data.size + ' in';
             const earned = document.createElement('div');
-            earned.textContent = '+' + (data.earned - (data.bonus || 0)) + ' bananas' + (data.bonus ? ' (+' + data.bonus + ' daily bonus)' : '');
+            earned.textContent = '+' + (data.earned - (data.bonus || 0)) + ' bananas';
+            if (data.bonus) {
+                const bonus = document.createElement('span');
+                bonus.className = 'daily-bonus';
+                bonus.textContent = ' +' + data.bonus;
+                bonus.title = 'Daily bonus';
+                earned.append(bonus);
+            }
             msg.append(size, earned);
             if (data.huge) {
                 const huge = document.createElement('div');
@@ -2022,17 +2034,21 @@
             chumBox.append(row);
         }
 
-        // Claude: Updates the bottom-left text and the glowing water, once a second.
+        // updates bottom left text and water when glowing
         function updateStatus() {
             const lines = [];
             if (gear && gear.bait && shopCatalog) {
                 const b = shopCatalog.baits.find(x => x.id === gear.bait);
                 if (b) lines.push(b.name + ': ' + (gear.baits[b.id] || 0) + ' fish left');
             }
-            if (questsData && questsData.bonusLeft > 0) lines.push('Daily bonus: ' + questsData.bonusLeft + ' fish left (+' + questsData.bonus.bananas + ' each)');
+            if (questsData && questsData.bonusLeft > 0) lines.push(['Daily bonus: ' + questsData.bonusLeft + ' fish left (+' + questsData.bonus.bananas + ' each)', 'daily-bonus']);
             const active = chumUntil > Date.now();
             if (active) lines.push('Quicker bites end in: ' + minutesSeconds(chumUntil - Date.now()));
-            document.getElementById('status').innerText = lines.join('\n');
+            document.getElementById('status').replaceChildren(...lines.map(line => {
+                const div = document.createElement('div');
+                if (Array.isArray(line)) { div.textContent = line[0]; div.className = line[1]; } else div.textContent = line;
+                return div;
+            }));
             game.classList.toggle('chummed', active);
             const state = document.getElementById('chum-state');
             if (state) state.textContent = active ? 'Active: ' + minutesSeconds(chumUntil - Date.now()) + ' left' : 'Not active';
