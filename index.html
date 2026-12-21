@@ -754,6 +754,22 @@
             background: #7ed957;
             cursor: pointer;
         }
+               
+        #music-btn {
+            display: block;
+            width: 64px;
+            height: 64px;
+            margin-top: 4px;
+            padding: 0;
+            border: none;
+            background: url('icons/icon_music.png') no-repeat center/contain;
+            cursor: pointer;
+        }
+        #music-btn.off { background-image: url('icons/icon_music_off.png'); }
+        @media (hover: hover) {
+            #music-btn:hover { background-image: url('icons/icon_music_hl.png'); }
+            #music-btn.off:hover { background-image: url('icons/icon_music_off_hl.png'); }
+        }
 
 
         .catch-size { font-weight: bold; }
@@ -789,7 +805,7 @@
             <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
             <button id="awards-btn" title="Awards" onpointerdown="event.stopPropagation()" onclick="openAwards()"></button>
             <button id="leaderboard-btn" title="Leaderboard" onpointerdown="event.stopPropagation()" onclick="openLeaderboard()"></button>
-
+            <button id="music-btn" title="Music" onpointerdown="event.stopPropagation()" onclick="toggleMusic()"></button>
         </div>
         <div id="bananas">bananas: 0</div>
         <div id="kicked">You're playing on another device.<a href="/">Play here instead</a></div>
@@ -1979,6 +1995,120 @@
             showTreeMessage("You've already opened today's gift. Come back in " + wait + '!');
         }
 
+        // music
+        // Claude: Only the current hour's song is downloaded, and nothing is downloaded while music is off.
+        // Claude: To serve them from the game itself instead, change this to 'music/'.
+        const MUSIC_BASE = 'https://crunchylemon12.github.io/fishgame-music/';
+        const MUSIC_VOLUME = 0.35;          // Claude: 0 to 1
+        const MUSIC_FADE_OUT_SECONDS = 1.5;
+        const MUSIC_FADE_IN_SECONDS = 2.5;
+
+        // Claude: Phones and tablets, from the browser's own device info (not just screen width).
+        const isMobile = (navigator.userAgentData && navigator.userAgentData.mobile)
+            || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+            || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));   // Claude: iPads that say they're a Mac
+        // Claude: Computers remember the setting for good (localStorage). Phones only remember it until the tab is closed
+        // Claude: (sessionStorage), so a refresh keeps it, but every new visit starts with music off.
+        const musicStore = isMobile ? sessionStorage : localStorage;
+        let musicOn;
+        try {
+            const saved = musicStore.getItem('music');
+            musicOn = saved === null ? !isMobile : saved === 'on';
+        } catch {
+            musicOn = !isMobile;
+        }
+
+        const musicEl = new Audio();
+        musicEl.loop = true;
+        musicEl.crossOrigin = 'anonymous';
+        // Claude: The song plays through the same sound system as the other sounds, so it can fade (phones ignore audio.volume).
+        let musicGain = null, musicFile = null, musicFailed = null, musicBusy = false, musicUnlocked = false;
+        const musicHour = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hour12: true });
+
+        // Claude: The file for this hour, like "music/5am.mp3".
+        function musicFileNow() {
+            const parts = musicHour.formatToParts(new Date());
+            const hour = parts.find(p => p.type === 'hour').value;
+            const half = parts.find(p => p.type === 'dayPeriod').value.toLowerCase();
+            return MUSIC_BASE + hour + half + '.mp3';
+        }
+
+        function musicVolume() {
+            if (!musicGain) {
+                musicGain = audioCtx.createGain();
+                musicGain.gain.value = 0;
+                audioCtx.createMediaElementSource(musicEl).connect(musicGain).connect(audioCtx.destination);
+            }
+            return musicGain.gain;
+        }
+
+        // Claude: Smoothly changes the music's volume over a few seconds.
+        function fadeMusic(to, seconds) {
+            const gain = musicVolume(), now = audioCtx.currentTime;
+            gain.cancelScheduledValues(now);
+            gain.setValueAtTime(gain.value, now);
+            gain.linearRampToValueAtTime(to, now + seconds);
+            return new Promise(done => setTimeout(done, seconds * 1000));
+        }
+
+        // Claude: Plays the right song: fades out the old one when the hour changes, then fades in the new one.
+        async function updateMusic() {
+            if (!musicUnlocked || musicBusy) return;
+            musicBusy = true;
+            try {
+                if (!musicOn) {
+                    if (!musicEl.paused) {
+                        await fadeMusic(0, 0.5);
+                        musicEl.pause();
+                    }
+                    return;
+                }
+                const file = musicFileNow();
+                if (file === musicFile && !musicEl.paused) return;
+                if (file === musicFailed) return;   // Claude: That song is missing; wait for the next hour.
+                if (!musicEl.paused) {
+                    await fadeMusic(0, MUSIC_FADE_OUT_SECONDS);
+                    musicEl.pause();
+                }
+                if (file !== musicFile) {
+                    musicFile = file;
+                    musicEl.src = file;
+                }
+                musicVolume();
+                if (audioCtx.state === 'suspended') await audioCtx.resume();
+                try {
+                    await musicEl.play();
+                    fadeMusic(MUSIC_VOLUME, MUSIC_FADE_IN_SECONDS);
+                } catch (err) {
+                    // Claude: A missing or broken file isn't tried again until the next hour. (NotAllowedError just means no tap yet.)
+                    if (err.name !== 'NotAllowedError') musicFailed = file;
+                }
+            } finally {
+                musicBusy = false;
+            }
+        }
+        setInterval(updateMusic, 5000);
+
+        // Claude: Browsers only allow music after the first tap or click, so it starts then.
+        document.addEventListener('pointerdown', () => {
+            if (musicUnlocked) return;
+            musicUnlocked = true;
+            updateMusic();
+        }, true);
+
+        function showMusicButton() {
+            document.getElementById('music-btn').classList.toggle('off', !musicOn);
+        }
+        showMusicButton();
+
+        function toggleMusic() {
+            musicOn = !musicOn;
+            try { musicStore.setItem('music', musicOn ? 'on' : 'off'); } catch {}
+            showMusicButton();
+            musicUnlocked = true;
+            updateMusic();
+        }
+
         // adjusts game for phone screens
         const PORTRAIT_VIEW_LEFT = 140, PORTRAIT_VIEW_WIDTH = 600;
         const screenBox = document.getElementById('screen');
@@ -2191,7 +2321,7 @@
         new Image().src = 'icons/icon_leaderboard_hl.png';
         for (const file of ['bait.png', 'bait_day.png', 'bait_hl.png', 'bait_day_hl.png']) new Image().src = file;
         for (const file of ['xmastree_hl.png', 'xmastree_gift.png', 'xmastree_gift_hl.png']) new Image().src = file;
-
+        for (const file of ['icon_music_hl.png', 'icon_music_off.png', 'icon_music_off_hl.png']) new Image().src = 'icons/' + file;
 
         let chumUntil = 0, chumBy = '', myLabel = '';
         const baitWindow = document.getElementById('bait-window');
