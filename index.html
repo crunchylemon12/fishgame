@@ -778,6 +778,19 @@
         .catch-huge { color: #e67e00; font-weight: bold; font-size: 1.2em; }
         .catch-record { color: #1a8f1a; font-weight: bold; }
 
+        /* preloading images */        
+        body::after {
+            content: '';
+            position: absolute;
+            left: -9999px;
+            width: 1px;
+            height: 1px;
+            background-image: url('shop_hl.png'), url('quests_hl.png'), url('bait_hl.png'), url('bait_day_hl.png'),
+                url('xmastree_hl.png'), url('xmastree_gift_hl.png'), url('icons/icon_awards_hl.png'),
+                url('icons/icon_critterpedia_hl.png'), url('icons/icon_leaderboard_hl.png'),
+                url('icons/icon_music_hl.png'), url('icons/icon_music_off_hl.png');
+        }
+
     </style>
 
 </head>
