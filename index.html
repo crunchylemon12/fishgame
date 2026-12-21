@@ -98,9 +98,11 @@
             color: inherit;
         }
         #clock {
-            margin-top: 4px;
+            top: 32px;
+            right: 10px;
+            pointer-events: none;
         }
-        #game.night #top-left, #game.night #bananas {
+        #game.night #top-left, #game.night #bananas, #game.night #clock {
             color: white;
         }
         .name-label {
@@ -315,7 +317,7 @@
 
         /* vertical screen mobile settings */
         #game.portrait #top-left { left: 150px; }
-        #game.portrait #bananas { right: 150px; }
+        #game.portrait #bananas, #game.portrait #clock { right: 150px; }
         #game.portrait #shop { left: 230px; top: 50px; width: 130px; height: 130px; }
 
         /* bait store */
@@ -801,13 +803,13 @@
         <div id="my-label" class="name-label"></div>
         <div id="top-left">
             <div id="account"><a href="/login">Log in with Discord to save progress!</a></div>
-            <div id="clock"></div>
             <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
             <button id="awards-btn" title="Awards" onpointerdown="event.stopPropagation()" onclick="openAwards()"></button>
             <button id="leaderboard-btn" title="Leaderboard" onpointerdown="event.stopPropagation()" onclick="openLeaderboard()"></button>
             <button id="music-btn" title="Music" onpointerdown="event.stopPropagation()" onclick="toggleMusic()"></button>
         </div>
         <div id="bananas">bananas: 0</div>
+        <div id="clock"></div>
         <div id="kicked">You're playing on another device.<a href="/">Play here instead</a></div>
     </div>
     </div>
@@ -2269,8 +2271,17 @@
 
         // time stuff
         const clockFormat = new Intl.DateTimeFormat('en-US', {
-            timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+            timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
         });
+        // turns the time into text like "Dec. 21, 5:48 AM".
+        function clockText(date) {
+            const parts = {};
+            for (const part of clockFormat.formatToParts(date)) parts[part.type] = part.value;
+
+            // short names get period (aside from may)
+            const month = parts.month === 'May' ? 'May' : parts.month + '.';
+            return month + ' ' + parts.day + ', ' + parts.hour + ':' + parts.minute + ' ' + parts.dayPeriod;
+        }
 
 
         const SKY_LAT = 40.7128;
