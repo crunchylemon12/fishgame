@@ -322,9 +322,9 @@
         #bait {
             position: absolute;
             left: 270px;
-            top: 60px;
-            width: 115px;
-            height: 115px;
+            top: 55px;
+            width: 130px;
+            height: 130px;
             background: url('bait.png') no-repeat center/contain;
             cursor: pointer;
         }
@@ -714,7 +714,9 @@
             color: black;
             white-space: nowrap;
         }
-        #game.portrait #contract-bar { width: 200px; top: 46px; }
+        #game.portrait #contract-bar { width: 200px; }
+        #game.portrait.guest #contract-bar { top: 46px; } /* for guests */
+
         .shop-item.milestone { border-color: #d4a000; }
 
         /* xmas tree! */
@@ -722,8 +724,8 @@
             position: absolute;
             left: 395px;
             top: 55px;
-            width: 120px;
-            height: 120px;
+            width: 140px;
+            height: 140px;
             display: none;
             background: url('xmastree.png') no-repeat center/contain;
             cursor: pointer;
@@ -734,7 +736,7 @@
             #tree:hover { background-image: url('xmastree_hl.png'); }
             #tree.gift:hover { background-image: url('xmastree_gift_hl.png'); }
         }
-        #game.portrait #tree { left: 485px; top: 60px; width: 105px; height: 105px; }
+        #game.portrait #tree { left: 478px; top: 53px; width: 115px; height: 115px; }
         #tree-window {
             border: 3px solid black;
             border-radius: 12px;
@@ -1092,7 +1094,8 @@
             critterpedia: 'sounds/critterpedia.mp3',
             awards: 'sounds/awards.mp3',
             quests: 'sounds/quests.mp3',
-            bait: 'sounds/bait.mp3'
+            bait: 'sounds/bait.mp3',
+            tree: 'sounds/tree.mp3'
         };
 
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1443,6 +1446,7 @@
                 if (!data.name) document.getElementById('shop-guest').style.display = 'block';
                 if (!data.name) document.getElementById('awards-guest').style.display = 'block';
                 if (!data.name) document.getElementById('quests-guest').style.display = 'block';
+                if (!data.name) game.classList.add('guest');
                 // draws everyone who is already online
                 for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label, data.players[id].rod);
                 
@@ -1542,7 +1546,6 @@
                 treeData = data;
                 updateTree();
             } else if (data.type === 'tree_opened') {
-                playSound('buy');
                 const parts = [];
                 if (data.bananas) parts.push('+' + data.bananas + ' bananas');
                 if (data.worms) parts.push('+' + data.worms + ' worms');
@@ -1965,6 +1968,7 @@
 
         
         function openTree() {
+            playSound('tree');
             if (!treeData) return;
             if (treeData.ready) {
                 send({ type: 'open_tree' });
