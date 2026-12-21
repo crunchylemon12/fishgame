@@ -2071,7 +2071,7 @@
 
         // Claude: Plays the right song: fades out the old one when the hour changes, then fades in the new one.
         async function updateMusic() {
-            if (!musicUnlocked || musicBusy) return;
+            if (!musicUnlocked || musicBusy || document.hidden) return;
             musicBusy = true;
             try {
                 if (!musicOn) {
@@ -2093,19 +2093,32 @@
                     musicEl.src = file;
                 }
                 musicVolume();
-                if (audioCtx.state === 'suspended') await audioCtx.resume();
+                if (audioCtx.state !== 'running') await audioCtx.resume();
                 try {
                     await musicEl.play();
                     fadeMusic(MUSIC_VOLUME, MUSIC_FADE_IN_SECONDS);
                 } catch (err) {
                     // Claude: A missing or broken file isn't tried again until the next hour. (NotAllowedError just means no tap yet.)
-                    if (err.name !== 'NotAllowedError') musicFailed = file;
+                    if (err.name !== 'NotAllowedError' && err.name !== 'AbortError') musicFailed = file;
                 }
             } finally {
                 musicBusy = false;
             }
         }
         setInterval(updateMusic, 5000);
+
+        // Claude: Pauses the music when you leave the game (home screen, another tab or app), and fades it back in when you return.
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) {
+                musicEl.pause();
+                if (musicGain) {
+                    musicGain.gain.cancelScheduledValues(audioCtx.currentTime);
+                    musicGain.gain.setValueAtTime(0, audioCtx.currentTime);
+                }
+            } else {
+                updateMusic();
+            }
+        });
 
         // Claude: Browsers only allow music after the first tap or click, so it starts then.
         document.addEventListener('pointerdown', () => {
