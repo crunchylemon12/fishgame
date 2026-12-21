@@ -2450,7 +2450,7 @@
         let currentPhase = null;
         function updateSky() {
             const now = new Date();
-            document.getElementById('clock').textContent = clockFormat.format(now);
+            document.getElementById('clock').textContent = clockText(now);
             const phase = skyPhase(now);
             if (phase !== currentPhase) {
                 currentPhase = phase;
