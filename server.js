@@ -161,9 +161,9 @@ const RODS = [
 // Claude: uses is how many fish one purchase lasts. You can only buy a bait while you have fewer than uses left of it.
 // Claude: Never change an id once people have bought it.
 const BAITS = [
-    { id: 'worms',  name: 'Worms',       desc: 'A little extra luck on every fish',             price: 25,  uses: 40, luck: 1.1 },
-    { id: 'lure',   name: 'Shiny Lure',  desc: 'Rare fish bite three times as often',           price: 50,  uses: 30, boost: { Rare: 3 } },
-    { id: 'golden', name: 'Golden Bait', desc: 'Epic fish 3 times more often, and Legendary fish 5 times more often', price: 250, uses: 10, boost: { Epic: 3, Legendary: 5 } }
+    { id: 'worms',  name: 'Worms',       desc: 'A little extra luck on every fish',             price: 40,  uses: 40, luck: 1.1 },
+    { id: 'lure',   name: 'Shiny Lure',  desc: 'Rare fish bite three times as often',           price: 50,  uses: 30, boost: { Rare: 3, Common: 0.5 } },
+    { id: 'golden', name: 'Golden Bait', desc: 'Epic fish 4 times more often, and Legendary fish 8 times more often', price: 300, uses: 10, boost: { Epic: 4, Legendary: 8 } }
 ];
 
 // Claude: Chum is for the whole server: anyone can buy it, and everyone online gets quicker bites until it runs out.
@@ -370,9 +370,9 @@ const AWARDS = [
         { name: 'Catch 100 fish',        goal: 100,    reward: 200,    progress: s => s.fishCaught },
         { name: 'Catch 500 fish',        goal: 500,    reward: 600,    progress: s => s.fishCaught },
         { name: 'Catch 1,000 fish',      goal: 1000,   reward: 1000,   progress: s => s.fishCaught },
-        { name: 'Catch 5,000 fish',      goal: 5000,   reward: 5000,   progress: s => s.fishCaught },
-        { name: 'Catch 10,000 fish',     goal: 10000,  reward: 15000,  progress: s => s.fishCaught },
-        { name: 'Catch 25,000 fish',     goal: 25000,  reward: 30000,  progress: s => s.fishCaught },
+        { name: 'Catch 5,000 fish',      goal: 5000,   reward: 3000,   progress: s => s.fishCaught },
+        { name: 'Catch 10,000 fish',     goal: 10000,  reward: 8000,  progress: s => s.fishCaught },
+        { name: 'Catch 25,000 fish',     goal: 25000,  reward: 20000,  progress: s => s.fishCaught },
         { name: 'Catch 50,000 fish',     goal: 50000,  reward: 50000,  progress: s => s.fishCaught },
         { name: 'Catch 100,000 fish',    goal: 100000, reward: 100000, progress: s => s.fishCaught }
     ] },
