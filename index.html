@@ -92,13 +92,13 @@
             pointer-events: auto;
         }
         #bananas {
+            top: 32px;
             right: 10px;
         }
         #account a {
             color: inherit;
         }
         #clock {
-            top: 32px;
             right: 10px;
             pointer-events: none;
         }
@@ -324,7 +324,7 @@
         #bait {
             position: absolute;
             left: 270px;
-            top: 55px;
+            top: 65px;
             width: 130px;
             height: 130px;
             background: url('bait.png') no-repeat center/contain;
@@ -339,7 +339,7 @@
                 background-image: url('bait_day_hl.png');
             }
         }
-        #game.portrait #bait { left: 365px; top: 60px; width: 105px; height: 105px; }
+        #game.portrait #bait { left: 365px; top: 65px; width: 105px; height: 105px; }
 
 
         #status {
@@ -1180,6 +1180,9 @@
             biteMark.style.display = 'block';
             missTimer = setTimeout(missBite, BITE_WINDOW_SECONDS * 1000);
             playSound('bite');
+
+            // android vibrate
+            if (navigator.vibrate) navigator.vibrate(40);
         }
 
         
