@@ -259,6 +259,19 @@ function contractText(offer) {
     return 'Catch ' + offer.goal + ' ' + (offer.rarity ? offer.rarity + ' ' : '') + 'fish';
 }
 
+// Claude: ── Christmas tree ──────────────────────────────────────────────────────────
+// Claude: A tree in the middle of the beach gives each player one gift per day (days start at 5 AM New York time).
+// Claude: TREE_LAST_DAY is the last day it's out (after that it disappears).
+// Claude: TREE_GIFTS: a gift for a specific day; any day not listed gives TREE_DEFAULT_GIFT.
+// Claude: A gift can have bananas and/or worms, for example { bananas: 500, worms: 10 }.
+const TREE_LAST_DAY = '2027-01-04';
+const TREE_DEFAULT_GIFT = { bananas: 150 };
+const TREE_GIFTS = {
+    // '2026-12-25': { bananas: 500, worms: 10 },
+};
+const treeOut = day => day <= TREE_LAST_DAY;
+const treeGiftFor = day => TREE_GIFTS[day] || TREE_DEFAULT_GIFT;
+
 // Claude: Today's quest day as "YYYY-MM-DD" in New York time. Before QUEST_RESET_HOUR it's still yesterday's quest day.
 const nyClock = new Intl.DateTimeFormat('en-US', {
     timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
@@ -833,6 +846,8 @@ wss.on('connection', (ws, req) => {
         chumsBought: Number(record && record.chumsBought) || 0,
         questsDone: Number(record && record.questsDone) || 0
     });
+    // Claude: The day this player last opened a tree gift ("YYYY-MM-DD"). Saved for Discord users as treeDay.
+    let treeDay = null;
     // Claude: This player's contracts (see CONTRACTS). Saved for Discord users.
     let contracts = contractsFrom(null);
     // Claude: Which week this player's weekly fish count in the database belongs to (so a new week starts from 0).
@@ -893,6 +908,12 @@ wss.on('connection', (ws, req) => {
         await usersDb.updateOne({ _id: userId }, { $set: { daily: { day: daily.day, progress: [...daily.progress], claimed: [...daily.claimed], bonus: daily.bonus } } });
         savedDay = daily.day;
     };
+    // Claude: Tells the page whether the tree is out today and whether this player's gift is waiting.
+    const sendTree = () => {
+        if (ws.readyState !== 1) return;
+        const day = questDay();
+        ws.send(JSON.stringify({ type: 'tree', out: treeOut(day), ready: treeOut(day) && treeDay !== day, resetsAt: nextQuestReset() }));
+    };
     // Claude: Today's quests with this player's progress, and when they reset.
     const sendQuests = () => {
         const quests = refreshDaily();
@@ -915,6 +936,7 @@ wss.on('connection', (ws, req) => {
         if (players[id] && questDay() !== questDaySent) {
             questDaySent = questDay();
             sendQuests();
+            sendTree();
         }
     }, 60000);
 
@@ -1010,6 +1032,7 @@ wss.on('connection', (ws, req) => {
                 daily = dailyFrom(user, questDay());
                 savedDay = user.daily && user.daily.day === daily.day ? daily.day : null;
                 records = user.records || {};
+                treeDay = user.treeDay || null;
                 contracts = contractsFrom(user);
                 // Claude: Saves new contract offers the first time (or if any were missing), so they don't change on every visit.
                 if (JSON.stringify(user.contracts) !== JSON.stringify(contracts)) {
@@ -1052,6 +1075,7 @@ wss.on('connection', (ws, req) => {
             questDaySent = questDay();
             sendQuests();
             sendContracts();
+            sendTree();
             // Claude: The label and rod are stored with the spot, so players who join later see everyone's names and rods.
             players[id] = { spot, label, rod: gear.rod };
             broadcast({ type: 'spawn', id, spot, label, rod: gear.rod }, ws);
@@ -1486,6 +1510,49 @@ wss.on('connection', (ws, req) => {
             sendGear();
             sendAwards();
             ws.send(JSON.stringify({ type: 'award_claimed', id: award.id, reward: stage.reward }));
+            return;
+        }
+
+        if (data.type === 'open_tree') {
+            const day = questDay();
+            if (!treeOut(day) || treeDay === day) return sendTree();
+            const gift = treeGiftFor(day);
+            const bananasGift = gift.bananas || 0, wormsGift = gift.worms || 0;
+            // Claude: Free worms go into use if no other bait is in use.
+            const useWorms = wormsGift > 0 && !gear.bait;
+            if (user) {
+                try {
+                    // Claude: Only pays if today's gift hasn't been opened yet, checked inside the database,
+                    // Claude: so clicking twice (or in two tabs) can't open it twice.
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id, treeDay: { $ne: day } },
+                        {
+                            $set: { treeDay: day, ...(useWorms ? { bait: 'worms' } : {}) },
+                            $inc: { bananas: bananasGift, ...(wormsGift ? { 'baits.worms': wormsGift } : {}) }
+                        },
+                        { returnDocument: 'after' }
+                    );
+                    if (!updated) {
+                        treeDay = day;
+                        return sendTree();
+                    }
+                    bananas = updated.bananas;
+                    gear = gearFrom(updated);
+                } catch (err) {
+                    console.error('Opening the tree gift failed:', err);
+                    return;
+                }
+            } else {
+                bananas += bananasGift;
+                if (wormsGift) {
+                    gear.baits.worms += wormsGift;
+                    if (useWorms) gear.bait = 'worms';
+                }
+            }
+            treeDay = day;
+            sendGear();
+            sendTree();
+            ws.send(JSON.stringify({ type: 'tree_opened', bananas: bananasGift, worms: wormsGift }));
             return;
         }
 

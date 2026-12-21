@@ -717,6 +717,42 @@
         #game.portrait #contract-bar { width: 200px; top: 46px; }
         .shop-item.milestone { border-color: #d4a000; }
 
+        /* xmas tree! */
+        #tree {
+            position: absolute;
+            left: 395px;
+            top: 55px;
+            width: 120px;
+            height: 120px;
+            display: none;
+            background: url('xmastree.png') no-repeat center/contain;
+            cursor: pointer;
+        }
+        #tree.out { display: block; }
+        #tree.gift { background-image: url('xmastree_gift.png'); }
+        @media (hover: hover) {
+            #tree:hover { background-image: url('xmastree_hl.png'); }
+            #tree.gift:hover { background-image: url('xmastree_gift_hl.png'); }
+        }
+        #game.portrait #tree { left: 485px; top: 60px; width: 105px; height: 105px; }
+        #tree-window {
+            border: 3px solid black;
+            border-radius: 12px;
+            background: #d9f2d9;
+            padding: 16px 20px;
+            text-align: center;
+        }
+        #tree-window::backdrop { background: rgba(0, 0, 0, 0.4); }
+        #tree-window p { margin: 0 0 12px; }
+        #tree-window button {
+            font: inherit;
+            padding: 4px 14px;
+            border: 2px solid black;
+            border-radius: 8px;
+            background: #7ed957;
+            cursor: pointer;
+        }
+
 
         .catch-size { font-weight: bold; }
         .catch-huge { color: #e67e00; font-weight: bold; font-size: 1.2em; }
@@ -726,11 +762,13 @@
 
 </head>
 <body>
+    <!-- stopPropagation() stops click from counting as a cast -->
     <div id="screen">
     <div id="game" onpointerdown="cast(event)">
                 <svg id="water-glow"><polygon id="water-glow-shape" fill="#7fffe0" /></svg>
                 <div id="shop" title="Shop" onpointerdown="event.stopPropagation()" onclick="openShop()"></div>
                 <div id="bait" title="Bait" onpointerdown="event.stopPropagation()" onclick="openBait()"></div>
+                <div id="tree" title="Christmas Tree" onpointerdown="event.stopPropagation()" onclick="openTree()"></div>
                 <div id="status"></div>
                 <div id="contract-bar" title="Contract" onpointerdown="event.stopPropagation()" onclick="openQuests()"><div id="contract-fill"></div><div id="contract-text"></div></div>
                 <div id="quests" title="Quests" onpointerdown="event.stopPropagation()" onclick="openQuests()"></div>
@@ -860,6 +898,11 @@
                 <div class="lb-box"><h3>Most fish all time</h3><div id="lb-alltime"></div></div>
             </div>
         </div>
+    </dialog>
+
+    <dialog id="tree-window" onpointerdown="if (event.target === this) this.close()">
+        <p id="tree-text"></p>
+        <button onclick="document.getElementById('tree-window').close()">OK</button>
     </dialog>
 
     <dialog id="equip-confirm">
@@ -1495,6 +1538,15 @@
                 updateContractBar();
             } else if (data.type === 'contract_claimed') {
                 playSound('buy');
+            } else if (data.type === 'tree') {
+                treeData = data;
+                updateTree();
+            } else if (data.type === 'tree_opened') {
+                playSound('buy');
+                const parts = [];
+                if (data.bananas) parts.push('+' + data.bananas + ' bananas');
+                if (data.worms) parts.push('+' + data.worms + ' worms');
+                showTreeMessage('You opened your gift: ' + parts.join(' and ') + '! Come back tomorrow!');
             }
         };
         const RARITY_COLORS = {
@@ -1896,6 +1948,33 @@
                 : c.text + ': ' + contractsData.progress + '/' + c.goal;
         }
 
+        // xmas tree stuff
+        let treeData = null;
+
+        
+        function updateTree() {
+            const tree = document.getElementById('tree');
+            tree.classList.toggle('out', !!(treeData && treeData.out));
+            tree.classList.toggle('gift', !!(treeData && treeData.ready));
+        }
+
+        function showTreeMessage(text) {
+            document.getElementById('tree-text').textContent = text;
+            document.getElementById('tree-window').showModal();
+        }
+
+        
+        function openTree() {
+            if (!treeData) return;
+            if (treeData.ready) {
+                send({ type: 'open_tree' });
+                return;
+            }
+            const minutes = Math.max(0, Math.ceil((treeData.resetsAt - Date.now()) / 60000));
+            const wait = minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm' : minutes + 'm';
+            showTreeMessage("You've already opened today's gift. Come back in " + wait + '!');
+        }
+
         // adjusts game for phone screens
         const PORTRAIT_VIEW_LEFT = 140, PORTRAIT_VIEW_WIDTH = 600;
         const screenBox = document.getElementById('screen');
@@ -2107,6 +2186,7 @@
         new Image().src = 'shop_hl.png';
         new Image().src = 'icons/icon_leaderboard_hl.png';
         for (const file of ['bait.png', 'bait_day.png', 'bait_hl.png', 'bait_day_hl.png']) new Image().src = file;
+        for (const file of ['xmastree_hl.png', 'xmastree_gift.png', 'xmastree_gift_hl.png']) new Image().src = file;
 
 
         let chumUntil = 0, chumBy = '', myLabel = '';
