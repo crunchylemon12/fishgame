@@ -882,7 +882,10 @@
         }
         #chat.open #chat-input { display: block; }
         /* Claude: "Type / to chat" on computers, the chat icon on phones. Hidden while the chat is open. */
-        #chat-hint { color: white; text-shadow: 0 0 3px black; opacity: 0.8; }
+        #chat-hint { color: white; text-shadow: 0 0 3px black; opacity: 0.8; font-size: 16px; }
+        /* Claude: While the chat is closed, only the hint is clickable. Clicks on the empty area go to the game, so you can still cast there. */
+        #chat:not(.open) { pointer-events: none; }
+        #chat:not(.open) #chat-hint { pointer-events: auto; width: fit-content; cursor: text; }
         #chat.open #chat-hint { display: none; }
         .chat-hint-icon { display: none; width: 56px; height: 56px; }
         #chat.mobile .chat-hint-icon { display: block; }
@@ -955,7 +958,7 @@
         <div id="bananas">bananas: 0</div>
         <div id="chat" onpointerdown="event.stopPropagation()" onclick="openChat()">
             <div id="chat-log"></div>
-            <div id="chat-hint"><span class="chat-hint-text">Type / to chat</span><img class="chat-hint-icon" src="icons/icon_chat.png" alt="Chat"></div>
+            <div id="chat-hint"><span class="chat-hint-text">Type "/" to chat!</span><img class="chat-hint-icon" src="icons/icon_chat.png" alt="Chat"></div>
             <input id="chat-input" maxlength="100" autocomplete="off" enterkeyhint="send" placeholder="Say something...">
         </div>
         <div id="clock"></div>
