@@ -911,6 +911,29 @@
         }
         .chat-bubble.show { opacity: 1; }
 
+        /* red number on chat icon for messages missed (phone) */
+        #chat-hint { position: relative; }
+        #chat-badge {
+            display: none;
+            position: absolute;
+            top: -4px;
+            right: -6px;
+            min-width: 20px;
+            height: 20px;
+            padding: 0 5px;
+            box-sizing: border-box;
+            border: 2px solid white;
+            border-radius: 10px;
+            background: #e62e2e;
+            color: white;
+            font-size: 12px;
+            font-weight: bold;
+            line-height: 16px;
+            text-align: center;
+            text-shadow: none;
+        }
+        #chat.mobile #chat-badge.show { display: block; }
+
         /* preloading images */        
         body::after {
             content: '';
@@ -958,7 +981,7 @@
         <div id="bananas">bananas: 0</div>
         <div id="chat" onpointerdown="event.stopPropagation()" onclick="openChat()">
             <div id="chat-log"></div>
-            <div id="chat-hint"><span class="chat-hint-text">Type "/" to chat!</span><img class="chat-hint-icon" src="icons/icon_chat.png" alt="Chat"></div>
+            <div id="chat-hint"><span class="chat-hint-text">Type "/" to chat!</span><img class="chat-hint-icon" src="icons/icon_chat.png" alt="Chat"><span id="chat-badge"></span></div>
             <input id="chat-input" maxlength="100" autocomplete="off" enterkeyhint="send" placeholder="Say something...">
         </div>
         <div id="clock"></div>
@@ -1730,6 +1753,10 @@
                 setNameLabel(o.nameTag, o.name, data.level);
             } else if (data.type === 'chat') {
                 addChatLine(data);
+                if (data.id != null && data.id !== myId && !data.system && !chatBox.classList.contains('open')) {
+                    chatUnread++;
+                    updateChatBadge();
+                }
                 if (data.id != null && !data.system) showBubble(data.id, data.text);
             } else if (data.type === 'tree') {
                 treeData = data;
@@ -1816,6 +1843,14 @@
         const chatLog = document.getElementById('chat-log');
         let myBubble = null;
 
+        // Claude: How many messages from other players arrived while the chat was closed.
+        let chatUnread = 0;
+        function updateChatBadge() {
+            const badge = document.getElementById('chat-badge');
+            badge.textContent = chatUnread > 9 ? '9+' : chatUnread;
+            badge.classList.toggle('show', chatUnread > 0);
+        }
+
                 // Claude: Times are shown in New York time, the same as the game clock.
         const chatTimeFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
         // Claude: Adds one line to the chat. System lines (level-ups, errors) are gold and have no name.
@@ -1868,6 +1903,8 @@
         function openChat() {
             if (chatBox.classList.contains('open')) return;
             chatBox.classList.add('open');
+            chatUnread = 0;
+            updateChatBadge();
             if (!chatInput.disabled) chatInput.focus();
             chatLog.scrollTop = chatLog.scrollHeight;
         }
