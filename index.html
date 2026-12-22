@@ -772,7 +772,17 @@
             #music-btn:hover { background-image: url('icons/icon_music_hl.png'); }
             #music-btn.off:hover { background-image: url('icons/icon_music_off_hl.png'); }
         }
-
+                
+        .mythic-text { animation: mythic-rainbow 4s linear infinite; }
+        @keyframes mythic-rainbow {
+            0%, 100% { color: #e62e2e; }
+            16% { color: #e67e00; }
+            33% { color: #c9a000; }
+            50% { color: #1a9e3a; }
+            66% { color: #1f6fe0; }
+            83% { color: #8e2de2; }
+        }
+        .pedia-fact { font-size: 12px; font-style: italic; margin-top: 4px; }
 
         .catch-size { font-weight: bold; }
         .catch-huge { color: #e67e00; font-weight: bold; font-size: 1.2em; }
@@ -1383,7 +1393,7 @@
             document.getElementById('bar').style.display = 'none';
             const fishName = document.createElement('span');
             fishName.textContent = data.rarity + ' ' + data.fish;
-            fishName.style.color = RARITY_COLORS[data.rarity] || 'black';
+            setRarityColor(fishName, data.rarity);
             fishName.style.fontWeight = 'bold';
             if (data.huge) fishName.textContent = 'HUGE ' + fishName.textContent;
             msg.textContent = 'You caught a ';
@@ -1511,7 +1521,7 @@
             } else if (data.type === 'other_catch' && others[data.id]) {
                 const o = others[data.id];
                 o.catchTag.textContent = (data.huge ? 'HUGE ' : '') + data.rarity + ' ' + data.fish + (data.size ? ' ' + data.size + ' in' : '');
-                o.catchTag.style.color = RARITY_COLORS[data.rarity] || 'black';
+                setRarityColor(o.catchTag, data.rarity);
                 o.catchTag.style.opacity = 1;
                 clearTimeout(o.catchTimer);
                 o.catchTimer = setTimeout(() => { o.catchTag.style.opacity = 0; }, CATCH_LABEL_SECONDS * 1000);
@@ -1593,6 +1603,12 @@
             'Uncommon': 'green',
             'Common': 'black'
         };
+
+        function setRarityColor(el, rarity) {
+            const mythic = rarity === 'Mythic';
+            el.classList.toggle('mythic-text', mythic);
+            el.style.color = mythic ? '' : (RARITY_COLORS[rarity] || 'black');
+        }
         const CATCH_LABEL_SECONDS = 5; // other players catch label above their names
 
         function addOther(id, spotIndex, label, rodId) {
@@ -1677,7 +1693,7 @@
             for (const section of pediaData) {
                 const heading = document.createElement('h3');
                 heading.textContent = section.rarity;
-                heading.style.color = RARITY_COLORS[section.rarity] || 'black';
+                setRarityColor(heading, section.rarity);
                 const grid = document.createElement('div');
                 grid.className = 'pedia-grid';
                 for (const f of section.fish) {
@@ -2189,7 +2205,7 @@
             const fish = document.createElement('div');
             fish.className = 'lb-fish';
             fish.textContent = (entry.huge ? 'HUGE ' : '') + entry.rarity + ' ' + entry.fish;
-            fish.style.color = RARITY_COLORS[entry.rarity] || 'black';
+            setRarityColor(fish, entry.rarity);
             const size = document.createElement('div');
             size.textContent = entry.size + ' in';
             const by = document.createElement('div');

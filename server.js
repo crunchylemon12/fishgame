@@ -57,6 +57,13 @@ const rarities = [
     ] },
     { name: 'Legendary', weight: 0.05, luckPower: 4, fish: [
         { id: 'sturgeon', name: 'Sturgeon', bananas: 600, size: [40, 90], image: 'fish/5_sturgeon.png' }
+    ] },
+    // Claude: Mythic uses luckPower 2 (like Rare), so better bobbers help, but Diamond and Galaxy don't run away with it.
+    // Claude: With these numbers it adds only about 2.5% to income at every bobber, and Legendary stays exactly as rare.
+    // Claude: fact is optional: a short line shown on the fish's Critterpedia card once it's caught.
+    { name: 'Mythic', weight: 0.01, luckPower: 2, fish: [
+        { id: 'axolotl', name: 'Axolotl', bananas: 1500, size: [8, 12], image: 'fish/6_axolotl.png',
+          fact: 'Critically endangered: wild axolotls live only in the lakes and canals of Mexico City.' }
     ] }
 ];
 
@@ -102,12 +109,12 @@ function rollSize(range) {
 }
 
 // Claude: How much smaller the minigame's green zone is for rarer fish (1 = normal size). Kept small on purpose.
-const ZONE_BY_RARITY = { Rare: 0.95, Epic: 0.9, Legendary: 0.85 };
+const ZONE_BY_RARITY = { Rare: 0.95, Epic: 0.9, Legendary: 0.85, Mythic: 0.8 };
 
 // Claude: Every fish, grouped by rarity. Sent to players so the Critterpedia can show uncaught fish as silhouettes.
 const critterpedia = rarities.map(r => ({
     rarity: r.name,
-    fish: r.fish.map(f => ({ id: f.id, name: f.name, bananas: f.bananas, image: f.image }))
+    fish: r.fish.map(f => ({ id: f.id, name: f.name, bananas: f.bananas, image: f.image, fact: f.fact }))
 }));
 
 
@@ -383,7 +390,8 @@ const AWARDS = [
     ] },
     { id: 'lucky', legacy: [], stages: [
         { name: 'Catch your first Epic fish',      goal: 1, reward: 100,  progress: s => s.epicsCaught },
-        { name: 'Catch your first Legendary fish', goal: 1, reward: 1000, progress: s => s.legendariesCaught }
+        { name: 'Catch your first Legendary fish', goal: 1, reward: 1000, progress: s => s.legendariesCaught },
+        { name: 'Catch your first Mythic fish',    goal: 1, reward: 5000, progress: s => s.mythicsCaught }
     ] },
     { id: 'baiter', legacy: [], stages: [
         { name: 'Buy your first bait',         goal: 1,    reward: 25,   progress: s => s.baitsBought },
@@ -887,6 +895,7 @@ wss.on('connection', (ws, req) => {
             fishCaught: sumOf(catches),
             epicsCaught: caughtOfRarity(catches, 'Epic'),
             legendariesCaught: caughtOfRarity(catches, 'Legendary'),
+            mythicsCaught: caughtOfRarity(catches, 'Mythic'),
             upgradesBought: all.reduce((total, u) => total + u.level, 0),
             bestUpgradeLevel: Math.max(0, ...all.map(u => u.level)),
             // Claude: The most upgrades maxed on any one rod (3 means a Basic Rod with everything at max).
