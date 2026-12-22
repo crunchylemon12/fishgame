@@ -882,7 +882,7 @@
         }
         #chat.open #chat-input { display: block; }
         /* Claude: "Type / to chat" on computers, the chat icon on phones. Hidden while the chat is open. */
-        #chat-hint { color: white; text-shadow: 0 0 3px black; opacity: 0.8; font-size: 16px; }
+        #chat-hint { color: white; text-shadow: 0 0 3px black; opacity: 0.8; padding-left: 4px; }
         /* Claude: While the chat is closed, only the hint is clickable. Clicks on the empty area go to the game, so you can still cast there. */
         #chat:not(.open) { pointer-events: none; }
         #chat:not(.open) #chat-hint { pointer-events: auto; width: fit-content; cursor: text; }
