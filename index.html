@@ -881,6 +881,13 @@
             -webkit-user-select: text;
         }
         #chat.open #chat-input { display: block; }
+        /* Claude: "Type / to chat" on computers, the chat icon on phones. Hidden while the chat is open. */
+        #chat-hint { color: white; text-shadow: 0 0 3px black; opacity: 0.8; }
+        #chat.open #chat-hint { display: none; }
+        .chat-hint-icon { display: none; width: 56px; height: 56px; }
+        #chat.mobile .chat-hint-icon { display: block; }
+        #chat.mobile .chat-hint-text { display: none; }
+        .chat-time { opacity: 0.7; font-size: 0.9em; }
         /* Claude: Speech bubble above a player's head for a few seconds after they chat. */
         .chat-bubble {
             position: absolute;
@@ -948,6 +955,7 @@
         <div id="bananas">bananas: 0</div>
         <div id="chat" onpointerdown="event.stopPropagation()" onclick="openChat()">
             <div id="chat-log"></div>
+            <div id="chat-hint"><span class="chat-hint-text">Type / to chat</span><img class="chat-hint-icon" src="icons/icon_chat.png" alt="Chat"></div>
             <input id="chat-input" maxlength="100" autocomplete="off" enterkeyhint="send" placeholder="Say something...">
         </div>
         <div id="clock"></div>
@@ -1255,7 +1263,8 @@
             awards: 'sounds/awards.mp3',
             quests: 'sounds/quests.mp3',
             bait: 'sounds/bait.mp3',
-            tree: 'sounds/tree.mp3'
+            tree: 'sounds/tree.mp3',
+            levelup: 'sounds/levelup.mp3'
         };
 
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1602,7 +1611,7 @@
                 spawnPlayer(data.spot, data.rod);
                 setNameLabel(document.getElementById('my-label'), data.label, data.level);
                 myLabel = data.label;
-                for (const line of data.chat || []) addChatLine(line, true);
+                // for (const line of data.chat || []) addChatLine(line, true); recent chat (last 30 messages)
                 updateChatPlaceholder(!!data.name);
                 chumUntil = data.chumUntil || 0;
                 if (!data.name) document.getElementById('bait-guest').style.display = 'block';
@@ -1787,6 +1796,7 @@
             document.getElementById('xp-text').textContent = max ? 'Lv ' + data.level + ' (max!)'
                 : 'Lv ' + data.level + ' · ' + data.into.toLocaleString() + '/' + data.need.toLocaleString() + ' XP';
             if (data.level !== myLevel) {
+                if (myLevel !== null && data.level > myLevel) playSound('levelup');
                 myLevel = data.level;
                 setNameLabel(document.getElementById('my-label'), myLabel, myLevel);
             }
@@ -1803,10 +1813,16 @@
         const chatLog = document.getElementById('chat-log');
         let myBubble = null;
 
+                // Claude: Times are shown in New York time, the same as the game clock.
+        const chatTimeFormat = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
         // Claude: Adds one line to the chat. System lines (level-ups, errors) are gold and have no name.
         function addChatLine(data, old) {
             const line = document.createElement('div');
             line.className = data.system ? 'chat-line system' : 'chat-line';
+            const time = document.createElement('span');
+            time.className = 'chat-time';
+            time.textContent = chatTimeFormat.format(new Date(data.at || Date.now())) + ' ';
+            line.append(time);
             if (!data.system) {
                 const name = document.createElement('span');
                 name.className = 'chat-name';
@@ -1843,6 +1859,7 @@
         function updateChatPlaceholder(loggedIn) {
             chatInput.placeholder = loggedIn ? 'Say something...' : 'Log in with Discord to chat';
             chatInput.disabled = !loggedIn;
+            chatBox.classList.toggle('mobile', isMobile);
         }
 
         function openChat() {

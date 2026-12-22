@@ -1168,7 +1168,7 @@ wss.on('connection', (ws, req) => {
             ws.send(JSON.stringify({
                 type: 'init', id, spot, players,
                 level: myLevel(),
-                chat: chatHistory,
+               // chat: chatHistory,
                 rod: gear.rod,
                 name: user ? user.name : null,
                 label,
