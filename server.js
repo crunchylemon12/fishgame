@@ -441,6 +441,79 @@ function sumOf(obj) {
     return Object.values(obj || {}).reduce((total, n) => total + (Number(n) || 0), 0);
 }
 
+// Claude: ── Levels ────────────────────────────────────────────────────────────────────
+// Claude: Players earn XP for every fish (rarer fish give more) and level up from 1 to MAX_LEVEL.
+// Claude: Levels don't give bananas; they change the color of your name (see LEVEL_COLORS in index.html).
+// Claude: XP is worked out here on the server, so editing the page can't change anyone's level.
+const MAX_LEVEL = 999;
+const XP_BY_RARITY = { Common: 1, Uncommon: 2, Rare: 4, Epic: 15, Legendary: 60, Mythic: 150 };
+// Claude: XP needed to go from one level to the next. Each level takes a little longer than the one before.
+// Claude: With these numbers: level 10 in about 2 hours of fishing, 100 in about 60, 500 in about 640, 999 in about 2,000.
+const xpForNext = level => Math.round(20 + 25 * Math.pow(level, 0.7));
+// Claude: Everyone online is told when someone reaches a multiple of this (when their name color changes).
+const LEVEL_ANNOUNCE_EVERY = 50;
+// Claude: LEVEL_XP[level] is the total XP needed to reach that level.
+const LEVEL_XP = [0, 0];
+for (let level = 1; level < MAX_LEVEL; level++) LEVEL_XP.push(LEVEL_XP[level] + xpForNext(level));
+
+// Claude: A player's level from their total XP, plus how far they are into it (for the XP bar).
+function levelInfo(xp) {
+    xp = Math.max(0, Number(xp) || 0);
+    let low = 1, high = MAX_LEVEL;
+    while (low < high) {
+        const middle = Math.ceil((low + high) / 2);
+        if (LEVEL_XP[middle] <= xp) low = middle;
+        else high = middle - 1;
+    }
+    const level = low;
+    if (level >= MAX_LEVEL) return { level, xp, into: 0, need: 0 };
+    return { level, xp, into: xp - LEVEL_XP[level], need: LEVEL_XP[level + 1] - LEVEL_XP[level] };
+}
+
+// Claude: XP for every fish a player has already caught, for players from before levels existed.
+function xpFromCatches(catches) {
+    let total = 0;
+    for (const r of rarities) {
+        for (const f of r.fish) total += (Number(catches && catches[f.id]) || 0) * (XP_BY_RARITY[r.name] || 1);
+    }
+    return total;
+}
+
+// Claude: ── Chat ──────────────────────────────────────────────────────────────────────
+// Claude: Only logged-in players can send messages; everyone can read them. Nothing is saved in the database:
+// Claude: the last CHAT_HISTORY messages are kept in memory so new players see recent chat (lost if the server restarts).
+// Claude: To mute someone, set chatMuted: true on their user in MongoDB (and false or delete it to unmute).
+const CHAT_MAX_LENGTH = 100;
+const CHAT_COOLDOWN_MS = 2000;
+const CHAT_HISTORY = 30;
+// Claude: Words that are replaced with *** in chat. Add more in lowercase. Whole words only, so "class" is fine.
+const CHAT_BANNED_WORDS = [
+    'fuck', 'fucking', 'fucker', 'fucked', 'shit', 'shitty', 'bitch', 'bitches', 'asshole', 'bastard',
+    'dick', 'dickhead', 'pussy', 'cunt', 'whore', 'slut', 'retard', 'retarded'
+];
+const chatBannedPattern = new RegExp('\\b(' + CHAT_BANNED_WORDS.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')\\b', 'gi');
+const chatHistory = [];
+
+// Claude: Cleans up a chat message: removes invisible and control characters, extra spaces and banned words.
+// Claude: Returns null if nothing is left.
+function cleanChat(text) {
+    if (typeof text !== 'string') return null;
+    const cleaned = text
+        .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, CHAT_MAX_LENGTH)
+        .replace(chatBannedPattern, word => '*'.repeat(word.length));
+    return cleaned || null;
+}
+
+// Claude: Sends a chat line to everyone and remembers it for players who join later.
+function addChat(entry) {
+    chatHistory.push(entry);
+    if (chatHistory.length > CHAT_HISTORY) chatHistory.shift();
+    broadcast({ type: 'chat', ...entry });
+}
+
 // Claude: ── Leaderboard ───────────────────────────────────────────────────────────────
 // Claude: Weeks start Sunday at QUEST_RESET_HOUR (5 AM New York time). Only Discord players are on it (guests aren't saved).
 // Claude: It's worked out at most once every LEADERBOARD_SECONDS and shared, so many players opening it doesn't slow the database.
@@ -862,6 +935,19 @@ wss.on('connection', (ws, req) => {
     let savedWeek = null;
     // Claude: When this player last asked for the leaderboard, to stop spam.
     let lastLeaderboardAt = 0;
+    // Claude: This player's total XP (Discord players only; guests have no level), and when they last sent a chat message.
+    let xp = 0;
+    let lastChatAt = 0;
+    const myLevel = () => (user0 ? levelInfo(xp).level : null);
+    let user0 = null;
+    // Claude: Tells the page this player's level and XP bar.
+    const sendXp = () => {
+        if (user0 && ws.readyState === 1) ws.send(JSON.stringify({ type: 'xp', ...levelInfo(xp), max: MAX_LEVEL }));
+    };
+    // Claude: A chat line only this player sees (errors, their own level-ups).
+    const chatToMe = text => {
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'chat', system: true, text }));
+    };
     // Claude: True while a join is being set up, so a second join message can't start another one.
     let joining = false;
 
@@ -1052,6 +1138,18 @@ wss.on('connection', (ws, req) => {
                     }
                 }
                 // Claude: Players from before the leaderboard get their totals counted from their Critterpedia, once.
+                user0 = user;
+                // Claude: Players from before levels get XP for the fish already in their Critterpedia, once.
+                if (user.xp == null) {
+                    xp = xpFromCatches(catches);
+                    try {
+                        await usersDb.updateOne({ _id: user._id, xp: null }, { $set: { xp } });
+                    } catch (err) {
+                        console.error('Counting XP failed:', err);
+                    }
+                } else {
+                    xp = Math.max(0, Number(user.xp) || 0);
+                }
                 if (user.fishCaught == null) {
                     try {
                         await usersDb.updateOne({ _id: user._id, fishCaught: null }, { $set: { fishCaught: sumOf(catches) } });
@@ -1069,6 +1167,8 @@ wss.on('connection', (ws, req) => {
             const label = user ? user.name : 'Guest ' + id;
             ws.send(JSON.stringify({
                 type: 'init', id, spot, players,
+                level: myLevel(),
+                chat: chatHistory,
                 rod: gear.rod,
                 name: user ? user.name : null,
                 label,
@@ -1086,8 +1186,9 @@ wss.on('connection', (ws, req) => {
             sendContracts();
             sendTree();
             // Claude: The label and rod are stored with the spot, so players who join later see everyone's names and rods.
-            players[id] = { spot, label, rod: gear.rod };
-            broadcast({ type: 'spawn', id, spot, label, rod: gear.rod }, ws);
+            sendXp();
+            players[id] = { spot, label, rod: gear.rod, level: myLevel() };
+            broadcast({ type: 'spawn', id, spot, label, rod: gear.rod, level: myLevel() }, ws);
             joining = false;
             return;
         }
@@ -1201,7 +1302,7 @@ wss.on('connection', (ws, req) => {
                     const updated = await usersDb.findOneAndUpdate(
                         { _id: user._id },
                         {
-                            $inc: { bananas: earned, ['catches.' + fish.id]: 1, fishCaught: 1, 'weekly.fish': 1, ...awardIncs, ...questIncs, ...baitInc },
+                            $inc: { bananas: earned, ['catches.' + fish.id]: 1, fishCaught: 1, 'weekly.fish': 1, xp: XP_BY_RARITY[fish.rarity] || 1, ...awardIncs, ...questIncs, ...baitInc },
                             // Claude: $max only saves the size if it's bigger than their saved record.
                             $max: { ['records.' + fish.id]: fish.size }
                         },
@@ -1211,6 +1312,7 @@ wss.on('connection', (ws, req) => {
                     if (updated) {
                         bananas = updated.bananas;
                         catches = updated.catches || catches;
+                        if (updated.xp != null) xp = Math.max(0, Number(updated.xp) || 0);
                         gear = gearFrom(updated);
                         records = updated.records || records;
                         contracts = contractsFrom(updated);
@@ -1241,6 +1343,21 @@ wss.on('connection', (ws, req) => {
             sendAwards();
             sendQuests();
             if (contractCounted) sendContracts();
+            // Claude: Level-ups: the player gets a chat line, everyone else's page updates their name tag,
+            // Claude: and reaching a multiple of LEVEL_ANNOUNCE_EVERY is announced to everyone.
+            if (user) {
+                const level = levelInfo(xp).level;
+                const before = players[id] ? players[id].level : level;
+                if (players[id] && level > before) {
+                    players[id].level = level;
+                    broadcast({ type: 'level', id, level }, ws);
+                    chatToMe('You reached level ' + level + '!');
+                    if (Math.floor(level / LEVEL_ANNOUNCE_EVERY) > Math.floor(before / LEVEL_ANNOUNCE_EVERY)) {
+                        addChat({ system: true, text: user.name + ' reached level ' + level + '!', at: Date.now() });
+                    }
+                }
+                sendXp();
+            }
             return;
         }
 
@@ -1674,6 +1791,25 @@ wss.on('connection', (ws, req) => {
             } catch (err) {
                 console.error('Loading the leaderboard failed:', err);
             }
+            return;
+        }
+
+        if (data.type === 'chat') {
+            if (!user) return chatToMe('Log in with Discord to chat.');
+            if (now - lastChatAt < CHAT_COOLDOWN_MS) return chatToMe("You're sending messages too fast.");
+            const text = cleanChat(data.text);
+            if (!text) return;
+            lastChatAt = now;
+            try {
+                // Claude: Checked on every message, so muting someone in MongoDB works even while they're online.
+                const fresh = await usersDb.findOne({ _id: user._id }, { projection: { chatMuted: 1 } });
+                if (fresh && fresh.chatMuted === true) return chatToMe("You can't chat right now.");
+            } catch (err) {
+                console.error('Checking chat mute failed:', err);
+                return;
+            }
+            if (!players[id]) return;
+            addChat({ id, name: user.name, level: players[id].level, text, at: Date.now() });
             return;
         }
 

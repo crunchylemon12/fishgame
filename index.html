@@ -344,8 +344,9 @@
 
         #status {
             position: absolute;
-            left: 10px;
+            right: 10px;
             bottom: 10px;
+            text-align: right;
             z-index: 1;
             color: white;
             font-size: 16px;
@@ -353,7 +354,7 @@
             text-shadow: 0 0 3px black;
             pointer-events: none;
         }
-        #game.portrait #status { left: 150px; }
+        #game.portrait #status { right: 150px; }
 
         /* daily bonus text */
         .daily-bonus { color: gold; font-weight: bold; }
@@ -795,6 +796,111 @@
         .catch-huge { color: #e67e00; font-weight: bold; font-size: 1.2em; }
         .catch-record { color: #1a8f1a; font-weight: bold; }
 
+        /* Claude: ── Levels ── The XP bar under your name, and level colors for names. */
+        #xp { display: none; margin-top: 3px; font-size: 12px; }
+        #xp.show { display: block; }
+        #xp-bar {
+            width: 150px;
+            height: 8px;
+            border: 1px solid black;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.7);
+            overflow: hidden;
+        }
+        #xp-fill { height: 100%; width: 0; background: #7ed957; transition: width 0.4s; }
+        .name-lvl { font-size: 0.85em; font-weight: normal; opacity: 0.85; }
+        /* Claude: Colored names get a thin dark outline so they're readable on the snow and at night. */
+        .name-colored { font-weight: bold; text-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+        /* Claude: Level 500: gold that softly glows. */
+        .name-glow {
+            font-weight: bold;
+            color: #ffcc00;
+            animation: name-glow 2s ease-in-out infinite;
+        }
+        @keyframes name-glow {
+            0%, 100% { text-shadow: 0 0 2px rgba(0, 0, 0, 0.6), 0 0 3px #ffcc00; }
+            50% { text-shadow: 0 0 2px rgba(0, 0, 0, 0.6), 0 0 9px #ffe680; }
+        }
+        /* Claude: Level 999: white and gold light sliding across the name. */
+        .name-starlight {
+            font-weight: bold;
+            display: inline-block;
+            background: linear-gradient(90deg, #ffcc00, #fff6c8, #ffffff, #fff6c8, #ffcc00);
+            background-size: 200% 100%;
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            -webkit-text-fill-color: transparent;
+            animation: mythic-rainbow 2.5s linear infinite;
+            filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.7)) drop-shadow(0 0 4px rgba(255, 230, 128, 0.8));
+        }
+
+        /* Claude: ── Chat ── Bottom left. Old lines fade away unless the chat is open. */
+        #chat {
+            position: absolute;
+            left: 10px;
+            bottom: 10px;
+            z-index: 2;
+            width: 300px;
+            font-size: 13px;
+            cursor: text;
+        }
+        #game.portrait #chat { left: 150px; width: 250px; }
+        #chat-log {
+            max-height: 120px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            justify-content: flex-end;
+            padding: 2px 4px;
+            border-radius: 6px;
+        }
+        #chat.open #chat-log { overflow-y: auto; background: rgba(0, 0, 0, 0.35); }
+        #chat:not(.open) #chat-log { min-height: 26px; }
+        .chat-line {
+            color: white;
+            text-shadow: 0 0 3px black, 0 0 2px black;
+            word-wrap: break-word;
+            transition: opacity 1s;
+        }
+        .chat-line.system { color: #ffd34d; font-weight: bold; }
+        #chat:not(.open) .chat-line.old { opacity: 0; }
+        .chat-name { font-weight: bold; }
+        #chat-input {
+            display: none;
+            box-sizing: border-box;
+            width: 100%;
+            margin-top: 3px;
+            padding: 4px 6px;
+            border: 2px solid black;
+            border-radius: 6px;
+            font: inherit;
+            /* Claude: 16px stops iPhones from zooming in when you tap the box. */
+            font-size: 16px;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        #chat.open #chat-input { display: block; }
+        /* Claude: Speech bubble above a player's head for a few seconds after they chat. */
+        .chat-bubble {
+            position: absolute;
+            z-index: 2;
+            transform: translate(-50%, calc(-100% - 18px));
+            max-width: 160px;
+            padding: 3px 7px;
+            border: 2px solid black;
+            border-radius: 10px;
+            background: white;
+            color: black;
+            font-size: 12px;
+            text-align: center;
+            word-wrap: break-word;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+        .chat-bubble.show { opacity: 1; }
+
         /* preloading images */        
         body::after {
             content: '';
@@ -833,12 +939,17 @@
         <div id="my-label" class="name-label"></div>
         <div id="top-left">
             <div id="account"><a href="/login">Log in with Discord to save progress!</a></div>
+            <div id="xp"><div id="xp-bar"><div id="xp-fill"></div></div><span id="xp-text"></span></div>
             <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
             <button id="awards-btn" title="Awards" onpointerdown="event.stopPropagation()" onclick="openAwards()"></button>
             <button id="leaderboard-btn" title="Leaderboard" onpointerdown="event.stopPropagation()" onclick="openLeaderboard()"></button>
             <button id="music-btn" title="Music" onpointerdown="event.stopPropagation()" onclick="toggleMusic()"></button>
         </div>
         <div id="bananas">bananas: 0</div>
+        <div id="chat" onpointerdown="event.stopPropagation()" onclick="openChat()">
+            <div id="chat-log"></div>
+            <input id="chat-input" maxlength="100" autocomplete="off" enterkeyhint="send" placeholder="Say something...">
+        </div>
         <div id="clock"></div>
         <div id="kicked">You're playing on another device.<a href="/">Play here instead</a></div>
     </div>
@@ -1069,6 +1180,7 @@
             const myLabel = document.getElementById('my-label');
             myLabel.style.left = box.centerX + 'px';
             myLabel.style.top = box.top + 'px';
+            myBubble = makeBubble(box);
         }
 
         function cast(e) {
@@ -1488,8 +1600,10 @@
                 for (const section of pediaData) for (const f of section.fish) new Image().src = f.image;
                 if (!data.name) document.getElementById('pedia-guest').style.display = 'block';
                 spawnPlayer(data.spot, data.rod);
-                document.getElementById('my-label').textContent = data.label;
+                setNameLabel(document.getElementById('my-label'), data.label, data.level);
                 myLabel = data.label;
+                for (const line of data.chat || []) addChatLine(line, true);
+                updateChatPlaceholder(!!data.name);
                 chumUntil = data.chumUntil || 0;
                 if (!data.name) document.getElementById('bait-guest').style.display = 'block';
                 showAccount(data.name);
@@ -1499,10 +1613,10 @@
                 if (!data.name) document.getElementById('quests-guest').style.display = 'block';
                 if (!data.name) game.classList.add('guest');
                 // draws everyone who is already online
-                for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label, data.players[id].rod);
+                for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label, data.players[id].rod, data.players[id].level);
                 
             } else if (data.type === 'spawn') {
-                addOther(data.id, data.spot, data.label, data.rod);
+                addOther(data.id, data.spot, data.label, data.rod, data.level);
             } else if (data.type === 'caught') {
                 myCatches[data.fishId] = data.count;
                 if (data.record) myRecords[data.fishId] = data.record;
@@ -1550,6 +1664,8 @@
                 o.nameTag.remove();
                 o.catchTag.remove();
                 o.hooked.remove();
+                o.bubble.remove();
+                clearTimeout(o.bubble._timer);
                 clearTimeout(o.catchTimer);
                 delete others[data.id];
             } else if (data.type === 'gear') {
@@ -1593,6 +1709,16 @@
                 updateContractBar();
             } else if (data.type === 'contract_claimed') {
                 playSound('buy');
+            } else if (data.type === 'xp') {
+                updateXp(data);
+            } else if (data.type === 'level' && others[data.id]) {
+                // Claude: Someone else leveled up: update the level and color on their name tag.
+                const o = others[data.id];
+                o.level = data.level;
+                setNameLabel(o.nameTag, o.name, data.level);
+            } else if (data.type === 'chat') {
+                addChatLine(data);
+                if (data.id != null && !data.system) showBubble(data.id, data.text);
             } else if (data.type === 'tree') {
                 treeData = data;
                 updateTree();
@@ -1618,7 +1744,147 @@
         }
         const CATCH_LABEL_SECONDS = 5; // other players catch label above their names
 
-        function addOther(id, spotIndex, label, rodId) {
+        // Claude: ── Levels ── Name colors by level: the highest level reached in this list wins.
+        // Claude: A color like '#27ae60', or 'glow' / 'starlight' for the special effects. Levels below the first one keep the normal color.
+        const LEVEL_COLORS = [
+            [50, '#27ae60'],  [100, '#16a085'], [150, '#3498db'], [200, '#3f51e0'], [250, '#8e44ad'],
+            [300, '#c039c0'], [350, '#e84393'], [400, '#e74c3c'], [450, '#e67e22'], [500, 'glow'],
+            [550, '#8fd400'], [600, '#00c8f0'], [650, '#4169ff'], [700, '#a259ff'], [750, '#ff4fd8'],
+            [800, '#ff2e4d'], [850, '#ff8a00'], [900, '#c0c8d0'], [950, '#ffcc00'], [999, 'starlight']
+        ];
+        function levelColor(level) {
+            let color = null;
+            for (const [from, c] of LEVEL_COLORS) if (level >= from) color = c;
+            return color;
+        }
+        // Claude: Colors any piece of text (a name tag, a chat name) for this level.
+        function paintLevel(el, level) {
+            const color = level ? levelColor(level) : null;
+            el.classList.remove('name-colored', 'name-glow', 'name-starlight');
+            el.style.color = '';
+            if (color === 'glow') el.classList.add('name-glow');
+            else if (color === 'starlight') el.classList.add('name-starlight');
+            else if (color) { el.classList.add('name-colored'); el.style.color = color; }
+        }
+        // Claude: A name tag: the name, then the level (guests have no level).
+        function setNameLabel(el, name, level) {
+            el.textContent = name;
+            if (level) {
+                const lvl = document.createElement('span');
+                lvl.className = 'name-lvl';
+                lvl.textContent = ' Lv ' + level;
+                el.append(lvl);
+            }
+            paintLevel(el, level);
+        }
+        // Claude: Your XP bar under "Hello, name", and your own name tag.
+        let myLevel = null;
+        function updateXp(data) {
+            const box = document.getElementById('xp');
+            box.classList.add('show');
+            const max = data.level >= data.max;
+            document.getElementById('xp-fill').style.width = (max ? 100 : data.into / data.need * 100) + '%';
+            document.getElementById('xp-text').textContent = max ? 'Lv ' + data.level + ' (max!)'
+                : 'Lv ' + data.level + ' · ' + data.into.toLocaleString() + '/' + data.need.toLocaleString() + ' XP';
+            if (data.level !== myLevel) {
+                myLevel = data.level;
+                setNameLabel(document.getElementById('my-label'), myLabel, myLevel);
+            }
+        }
+
+        // Claude: ── Chat ── Bottom left. Lines fade after CHAT_FADE_SECONDS unless the chat is open.
+        const CHAT_FADE_SECONDS = 15;
+        const CHAT_LINES_KEPT = 50;
+        const CHAT_BUBBLE_SECONDS = 5;
+        // Claude: Keys that open the chat on a computer (when no window is open).
+        const CHAT_KEYS = ['/', 't', 'T', 'Enter', 'y', 'Y', 'u', 'U'];
+        const chatBox = document.getElementById('chat');
+        const chatInput = document.getElementById('chat-input');
+        const chatLog = document.getElementById('chat-log');
+        let myBubble = null;
+
+        // Claude: Adds one line to the chat. System lines (level-ups, errors) are gold and have no name.
+        function addChatLine(data, old) {
+            const line = document.createElement('div');
+            line.className = data.system ? 'chat-line system' : 'chat-line';
+            if (!data.system) {
+                const name = document.createElement('span');
+                name.className = 'chat-name';
+                name.textContent = data.name + (data.level ? ' [' + data.level + ']' : '') + ': ';
+                paintLevel(name, data.level);
+                line.append(name);
+            }
+            line.append(data.text);
+            chatLog.append(line);
+            while (chatLog.children.length > CHAT_LINES_KEPT) chatLog.firstChild.remove();
+            if (old) line.classList.add('old');
+            else setTimeout(() => line.classList.add('old'), CHAT_FADE_SECONDS * 1000);
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+
+        // Claude: A speech bubble element above a player's head (hidden until they chat).
+        function makeBubble(box) {
+            const bubble = document.createElement('div');
+            bubble.className = 'chat-bubble';
+            bubble.style.left = box.centerX + 'px';
+            bubble.style.top = box.top + 'px';
+            game.appendChild(bubble);
+            return bubble;
+        }
+        function showBubble(id, text) {
+            const bubble = id === myId ? myBubble : others[id] && others[id].bubble;
+            if (!bubble) return;
+            bubble.textContent = text;
+            bubble.classList.add('show');
+            clearTimeout(bubble._timer);
+            bubble._timer = setTimeout(() => bubble.classList.remove('show'), CHAT_BUBBLE_SECONDS * 1000);
+        }
+
+        function updateChatPlaceholder(loggedIn) {
+            chatInput.placeholder = loggedIn ? 'Say something...' : 'Log in with Discord to chat';
+            chatInput.disabled = !loggedIn;
+        }
+
+        function openChat() {
+            if (chatBox.classList.contains('open')) return;
+            chatBox.classList.add('open');
+            if (!chatInput.disabled) chatInput.focus();
+            chatLog.scrollTop = chatLog.scrollHeight;
+        }
+        function closeChat() {
+            chatBox.classList.remove('open');
+            chatInput.blur();
+        }
+        chatInput.addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+                const text = chatInput.value.trim();
+                // Claude: The server checks length, speed, muting and bad words again, so editing this does nothing.
+                if (text) send({ type: 'chat', text });
+                chatInput.value = '';
+                closeChat();
+            } else if (e.key === 'Escape') {
+                chatInput.value = '';
+                closeChat();
+            }
+        });
+        // Claude: Tapping or clicking anywhere else closes the chat.
+        chatInput.addEventListener('blur', () => setTimeout(() => {
+            if (document.activeElement !== chatInput) chatBox.classList.remove('open');
+        }, 100));
+        document.addEventListener('pointerdown', e => {
+            if (chatBox.classList.contains('open') && !chatBox.contains(e.target)) closeChat();
+        }, true);
+        document.addEventListener('keydown', e => {
+            if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (chatBox.classList.contains('open') || document.querySelector('dialog[open]')) return;
+            if (!CHAT_KEYS.includes(e.key)) return;
+            // Claude: Stops the key itself (like "t") from being typed into the box.
+            e.preventDefault();
+            openChat();
+        });
+
+        function addOther(id, spotIndex, label, rodId, level) {
             const px = spawnPoints[spotIndex].x * game.clientWidth;
             const py = spawnPoints[spotIndex].y * game.clientHeight;
             const rod = rodById(rodId);
@@ -1653,7 +1919,7 @@
             
             const nameTag = document.createElement('div');
             nameTag.className = 'name-label';
-            nameTag.textContent = label;
+            setNameLabel(nameTag, label, level);
             nameTag.style.left = box.centerX + 'px';
             nameTag.style.top = box.top + 'px';
             game.appendChild(nameTag);
@@ -1662,7 +1928,8 @@
             catchTag.style.left = box.centerX + 'px';
             catchTag.style.top = box.top + 'px';
             game.appendChild(catchTag);
-            others[id] = { img, bobber: b, line: l, tips, tip: null, hooked, nameTag, catchTag, catchTimer: null, rodEl };
+            const bubble = makeBubble(box);
+            others[id] = { img, bobber: b, line: l, tips, tip: null, hooked, nameTag, catchTag, catchTimer: null, rodEl, name: label, level, bubble };
         }
 
         function showAccount(name) {
