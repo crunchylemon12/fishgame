@@ -773,14 +773,21 @@
             #music-btn.off:hover { background-image: url('icons/icon_music_off_hl.png'); }
         }
                 
-        .mythic-text { animation: mythic-rainbow 4s linear infinite; }
+              
+        .mythic-text {
+            background: linear-gradient(90deg, #ff3b3b, #ff9500, #ffd000, #2ee05a, #2f9bff, #a44dff, #ff4df0, #ff3b3b);
+            background-size: 200% 100%;
+            display: inline-block;
+            -webkit-background-clip: text;
+            background-clip: text;
+            color: transparent;
+            -webkit-text-fill-color: transparent;
+            animation: mythic-rainbow 4s linear infinite;
+            filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.45));
+        }
         @keyframes mythic-rainbow {
-            0%, 100% { color: #e62e2e; }
-            16% { color: #e67e00; }
-            33% { color: #c9a000; }
-            50% { color: #1a9e3a; }
-            66% { color: #1f6fe0; }
-            83% { color: #8e2de2; }
+            from { background-position: 0% 0; }
+            to { background-position: 200% 0; }
         }
         .pedia-fact { font-size: 12px; font-style: italic; margin-top: 4px; }
 
