@@ -802,6 +802,7 @@
         .catch-size { font-weight: bold; }
         .catch-huge { color: #e67e00; font-weight: bold; font-size: 1.2em; }
         .catch-record { color: #1a8f1a; font-weight: bold; }
+        .catch-xp { color: #1a8f1a; font-weight: bold; }
 
         /* Claude: ── Levels ── The XP bar under your name, and level colors for names. */
         #xp { display: none; margin-top: 3px; font-size: 12px; }
@@ -1570,6 +1571,12 @@
                 bonus.textContent = ' +' + data.bonus;
                 bonus.title = 'Daily bonus';
                 earned.append(bonus);
+            }
+            if (data.xp) {
+                const xp = document.createElement('span');
+                xp.className = 'catch-xp';
+                xp.textContent = ' +' + data.xp + ' XP';
+                earned.append(xp);
             }
             msg.append(size, earned);
             if (data.huge) {
@@ -2351,9 +2358,9 @@
             if (!contractsData.acceptedAt) return 0;
             return Math.ceil((contractsData.acceptedAt + c.speed.minutes * 60000 - Date.now()) / 1000);
         }
-        // Claude: The speed bonus line, like "⏱ Speed bonus: +250 XP, 1 Shiny Lure (30 fish) if done in 45 min".
+       
         function speedText(c, isActive) {
-            const prizes = ['+' + c.speed.xp + ' XP'].concat(Object.entries(c.speed.bait).map(([id, uses]) => baitPackText(id, uses)));
+            const prizes = Object.entries(c.speed.bait).map(([id, uses]) => baitPackText(id, uses));
             if (!isActive) return '⏱ Speed bonus: ' + prizes.join(', ') + ' if done in ' + c.speed.minutes + ' min';
             const left = speedSecondsLeft(c);
             if (contractsData.progress >= c.goal) return left > 0 ? '⏱ Speed bonus earned! ' + prizes.join(', ') : '⏱ Speed bonus missed';

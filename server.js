@@ -218,8 +218,8 @@ const QUEST_TYPES = [
     { text: 'I could go for {n} {fish}, could you help me?', min: 5, max: 8, rarity: 'Common' }
 ];
 // Claude: Each quest pays QUEST_REWARD.base + QUEST_REWARD.perLevel x the player's level, up to QUEST_REWARD.max.
-// Claude: Level 1: 108, level 25: 300, level 50: 500, level 113 and up: 1,000.
-const QUEST_REWARD = { base: 100, perLevel: 8, max: 1000 };
+// Claude: Level 1: 108, level 25: 300, level 50: 500, level 82 and up: 750.
+const QUEST_REWARD = { base: 100, perLevel: 8, max: 750 };
 // Claude: Quests get harder at these levels: everyone gets the same quests, but amounts are multiplied by the player's tier.
 // Claude: A player's tier is locked in for the day when their quests start, so leveling up mid-day never makes a quest harder.
 const QUEST_TIERS = [
@@ -241,18 +241,18 @@ const questGoalFor = (goal, tier) => Math.round(goal * (QUEST_TIERS[tier - 1] ||
 // Claude: Cancelling is allowed, but then the player waits CONTRACT_CANCEL_SECONDS before taking another one.
 // Claude: reward: bananas at level 1. It grows with level: +1% per level, up to double at level 100 (CONTRACT_LEVEL_BONUS).
 // Claude: worms: free Worms. goldenBait: free Golden Bait (uses).
-// Claude: Speed bonus: finish within minutes (counted from accepting) for extra XP and free bait, on top of the normal reward.
+// Claude: Speed bonus: finish within minutes (counted from accepting) for extra free bait, on top of the normal reward.
 // Claude: It gives no bananas, so it barely changes the economy. bait is { baitId: uses }, for example { lure: 30 } is one Shiny Lure pack.
 const CONTRACT_CANCEL_SECONDS = 3 * 60;
 const CONTRACT_LEVEL_BONUS = { perLevel: 0.01, maxLevel: 100 };
 const CONTRACTS = {
-    easy:   { name: 'Easy',   reward: 50,  worms: 0,  speed: { minutes: 10, xp: 30,  bait: {} } },
-    medium: { name: 'Medium', reward: 125, worms: 5,  speed: { minutes: 25, xp: 100, bait: { worms: 10 } } },
-    hard:   { name: 'Hard',   reward: 280, worms: 10, speed: { minutes: 45, xp: 250, bait: { lure: 30 } } }
+    easy:   { name: 'Easy',   reward: 50,  worms: 0,  speed: { minutes: 10, bait: { worms: 10 } } },
+    medium: { name: 'Medium', reward: 125, worms: 5,  speed: { minutes: 25, bait: { worms: 20 } } },
+    hard:   { name: 'Hard',   reward: 280, worms: 10, speed: { minutes: 45, bait: { lure: 30 } } }
 };
 // Claude: Very Hard: about once a week (VERY_HARD_CHANCE each day), the day's Hard contract is a Very Hard one instead.
 // Claude: Only the 5 AM offer can be Very Hard; a Hard offer that replaces a finished or cancelled one is always normal.
-const VERY_HARD = { name: 'Very Hard', reward: 350, worms: 10, goldenBait: 10, speed: { minutes: 85, xp: 600, bait: { golden: 10 } } };
+const VERY_HARD = { name: 'Very Hard', reward: 350, worms: 10, goldenBait: 10, speed: { minutes: 85, bait: { golden: 10 } } };
 const VERY_HARD_CHANCE = 1 / 7;
 const CONTRACT_LEVELS = Object.keys(CONTRACTS);
 
@@ -1431,6 +1431,8 @@ wss.on('connection', (ws, req) => {
                 questIncs['daily.bonus'] = 1;
             }
             const earned = fishBananas + bonus;
+            // Claude: XP for this fish (only Discord players have levels).
+            const xpGained = user ? XP_BY_RARITY[fish.rarity] || 1 : 0;
             const newRecord = fish.size > (Number(records[fish.id]) || 0);
             if (newRecord) records[fish.id] = fish.size;
             // Claude: Fish caught with bait count toward the bait award.
@@ -1474,7 +1476,7 @@ wss.on('connection', (ws, req) => {
                     const updated = await usersDb.findOneAndUpdate(
                         { _id: user._id },
                         {
-                            $inc: { bananas: earned, ['catches.' + fish.id]: 1, fishCaught: 1, 'weekly.fish': 1, xp: XP_BY_RARITY[fish.rarity] || 1, ...awardIncs, ...questIncs, ...baitInc },
+                            $inc: { bananas: earned, ['catches.' + fish.id]: 1, fishCaught: 1, 'weekly.fish': 1, xp: xpGained, ...awardIncs, ...questIncs, ...baitInc },
                             // Claude: $max only saves the size if it's bigger than their saved record.
                             $max: { ['records.' + fish.id]: fish.size },
                             ...(contractKind ? { $addToSet: { 'contracts.kinds': contractKind } } : {})
@@ -1507,7 +1509,7 @@ wss.on('connection', (ws, req) => {
             }
             ws.send(JSON.stringify({
                 type: 'caught', fishId: fish.id, count: catches[fish.id] || 1, rarity: fish.rarity, fish: fish.name, image: fish.image,
-                earned, bonus, bananas,
+                earned, bonus, bananas, xp: xpGained,
                 size: fish.size, huge: fish.huge, ratio: fish.ratio, newRecord, record: records[fish.id]
             }));
             // Claude: Tells everyone else what was caught, so it can show above this player's name.
@@ -1909,7 +1911,6 @@ wss.on('connection', (ws, req) => {
             // Claude: All free bait from this contract, by bait id (normal reward plus any speed bonus).
             const freeBaits = { worms: info.worms, golden: info.goldenBait };
             if (fast) for (const [baitId, uses] of Object.entries(info.speed.bait)) freeBaits[baitId] = (freeBaits[baitId] || 0) + uses;
-            const bonusXp = fast ? info.speed.xp : 0;
             // Claude: Free bait goes into use if no other bait is in use (the best one first).
             const freeBait = !gear.bait ? ['golden', 'lure', 'worms'].find(b => freeBaits[b] > 0) || null : null;
             const baitIncs = {};
@@ -1921,7 +1922,7 @@ wss.on('connection', (ws, req) => {
                         { _id: user._id, 'contracts.active': level, 'contracts.progress': { $gte: offer.goal } },
                         {
                             $set: { contracts: next, ...(freeBait ? { bait: freeBait } : {}) },
-                            $inc: { bananas: info.reward, ...baitIncs, ...(bonusXp ? { xp: bonusXp } : {}) }
+                            $inc: { bananas: info.reward, ...baitIncs }
                         },
                         { returnDocument: 'after' }
                     );
@@ -1933,7 +1934,6 @@ wss.on('connection', (ws, req) => {
                     bananas = updated.bananas;
                     gear = gearFrom(updated);
                     contracts = loadContracts(updated);
-                    if (updated.xp != null) xp = Math.max(0, Number(updated.xp) || 0);
                 } catch (err) {
                     console.error('Collecting a contract failed:', err);
                     return shopError('Something went wrong. Please try again.');
@@ -1953,9 +1953,8 @@ wss.on('connection', (ws, req) => {
                     const packs = b && uses / b.uses;
                     return b ? (Number.isInteger(packs) ? packs + ' ' : '') + b.name + ' (' + uses + ' fish)' : null;
                 }).filter(Boolean);
-                chatToMe('Speed bonus! +' + bonusXp + ' XP' + (baitNames.length ? ' and ' + baitNames.join(', ') : '') + '!');
+                if (baitNames.length) chatToMe('Speed bonus! +' + baitNames.join(', ') + '!');
             }
-            checkLevelUp();
             return;
         }
 
