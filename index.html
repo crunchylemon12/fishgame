@@ -678,6 +678,10 @@
         .contract-level.easy { color: #1a8f1a; }
         .contract-level.medium { color: #e67e00; }
         .contract-level.hard { color: #c0392b; }
+        .contract-level.veryhard { color: #8e2de2; }
+        .contract-row.veryhard { border-color: #8e2de2; }
+        .contract-golden { color: #c9a000; font-weight: bold; }
+        .contract-speed { font-size: 12px; color: #555; margin-top: 2px; }
         .contract-row.active { background: #e3f7d6; }
         .contract-worms { color: #b8865b; font-weight: bold; }
         .contract-right { display: flex; flex-direction: column; align-items: center; gap: 4px; }
@@ -690,7 +694,10 @@
             transform: translateX(-50%);
             z-index: 1;
             display: none;
-            width: 240px;
+            min-width: 240px;
+            max-width: 420px;
+            padding: 0 10px;
+            box-sizing: border-box;
             height: 22px;
             border: 2px solid black;
             border-radius: 12px;
@@ -717,7 +724,7 @@
             color: black;
             white-space: nowrap;
         }
-        #game.portrait #contract-bar { width: 200px; }
+        #game.portrait #contract-bar { min-width: 200px; max-width: 300px; }
         #game.portrait.guest #contract-bar { top: 46px; } /* for guests */
 
         .shop-item.milestone { border-color: #d4a000; }
@@ -2196,7 +2203,8 @@
             if (!questsData) return;
             const minutes = Math.max(0, Math.ceil((questsData.resetsAt - Date.now()) / 60000));
             const text = minutes >= 60 ? Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm' : minutes + 'm';
-            document.getElementById('quests-reset').textContent = minutes > 0 ? 'New quests in ' + text : 'New quests soon!';
+            const tier = ' · Tier ' + questsData.tier + (questsData.nextTierLevel ? ' (harder at Lv ' + questsData.nextTierLevel + ')' : '');
+            document.getElementById('quests-reset').textContent = (minutes > 0 ? 'New quests in ' + text : 'New quests soon!') + tier;
         }
         setInterval(() => { if (questsWindow.open) showQuestReset(); }, 30000);
 
@@ -2264,7 +2272,8 @@
                 const info = document.createElement('div');
                 info.className = 'quest-info';
                 const tag = document.createElement('div');
-                tag.className = 'contract-level ' + level;
+                tag.className = 'contract-level ' + (c.veryHard ? 'veryhard' : level);
+                if (c.veryHard) row.classList.add('veryhard');
                 tag.textContent = c.name;
                 const name = document.createElement('div');
                 name.className = 'quest-name';
@@ -2278,7 +2287,21 @@
                     worms.textContent = ' +' + c.worms + ' worms';
                     reward.append(worms);
                 }
+                if (c.goldenBait) {
+                    const golden = document.createElement('span');
+                    golden.className = 'contract-golden';
+                    // Claude: Shown as packs, like "+1 Golden Bait (10 fish)", using the pack size from the bait shop.
+                    golden.textContent = ' +' + baitPackText('golden', c.goldenBait);
+                    reward.append(golden);
+                }
                 info.append(tag, name, reward);
+                if (c.speed) {
+                    const speed = document.createElement('div');
+                    speed.className = 'contract-speed';
+                    if (isActive) speed.id = 'contract-speed';
+                    speed.textContent = speedText(c, isActive);
+                    info.append(speed);
+                }
                 const right = document.createElement('div');
                 right.className = 'contract-right';
                 if (isActive) {
@@ -2315,6 +2338,28 @@
             }
         }
 
+        // Claude: Bait as packs, like "1 Shiny Lure (30 fish)".
+        function baitPackText(baitId, uses) {
+            const bait = shopCatalog && shopCatalog.baits.find(b => b.id === baitId);
+            if (!bait) return uses + ' bait';
+            // Claude: Less than a full pack (like 10 Worms out of a 40-fish pack) is shown as just the fish it lasts.
+            const packs = uses / bait.uses;
+            return (Number.isInteger(packs) ? packs + ' ' : '') + bait.name + ' (' + uses + ' fish)';
+        }
+        // Claude: Seconds left for the active contract's speed bonus (0 or less = missed).
+        function speedSecondsLeft(c) {
+            if (!contractsData.acceptedAt) return 0;
+            return Math.ceil((contractsData.acceptedAt + c.speed.minutes * 60000 - Date.now()) / 1000);
+        }
+        // Claude: The speed bonus line, like "⏱ Speed bonus: +250 XP, 1 Shiny Lure (30 fish) if done in 45 min".
+        function speedText(c, isActive) {
+            const prizes = ['+' + c.speed.xp + ' XP'].concat(Object.entries(c.speed.bait).map(([id, uses]) => baitPackText(id, uses)));
+            if (!isActive) return '⏱ Speed bonus: ' + prizes.join(', ') + ' if done in ' + c.speed.minutes + ' min';
+            const left = speedSecondsLeft(c);
+            if (contractsData.progress >= c.goal) return left > 0 ? '⏱ Speed bonus earned! ' + prizes.join(', ') : '⏱ Speed bonus missed';
+            return left > 0 ? '⏱ ' + minutesSeconds(left * 1000) + ' left for ' + prizes.join(', ') : '⏱ Speed bonus missed';
+        }
+
         // Claude: The progress bar at the top of the screen while a contract is active. Tapping it opens the Quests window.
         function updateContractBar() {
             const bar = document.getElementById('contract-bar');
@@ -2328,8 +2373,9 @@
             bar.style.display = 'block';
             bar.classList.toggle('done', done);
             document.getElementById('contract-fill').style.width = Math.min(100, contractsData.progress / c.goal * 100) + '%';
+            const left = c.speed && !done ? speedSecondsLeft(c) : 0;
             document.getElementById('contract-text').textContent = done ? 'Contract done! Collect it at Quests'
-                : c.text + ': ' + contractsData.progress + '/' + c.goal;
+                : c.text + ': ' + contractsData.progress + '/' + c.goal + (left > 0 ? ' · ⏱ ' + minutesSeconds(left * 1000) : '');
         }
 
         // xmas tree stuff
@@ -2805,6 +2851,12 @@
             }));
             game.classList.toggle('chummed', active);
             if (questsWindow.open && contractsData && contractsData.cooldownUntil > Date.now() - 1500) renderContracts();
+            if (contractsData && contractsData.active) {
+                updateContractBar();
+                const speed = document.getElementById('contract-speed');
+                const c = contractsData.offers[contractsData.active];
+                if (speed && c.speed) speed.textContent = speedText(c, true);
+            }
             const state = document.getElementById('chum-state');
             if (state) state.textContent = active ? 'Active: ' + minutesSeconds(chumUntil - Date.now()) + ' left' : 'Not active';
         }
