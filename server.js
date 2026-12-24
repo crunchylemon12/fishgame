@@ -193,8 +193,8 @@ const chumActive = () => Date.now() < chumUntil;
 // Claude: price is only needed if it's for sale (see buy_hat). Leave price out for hats that are only given as rewards.
 const HATS = [
     // Claude: Christmas Eve 2026 gift from the tree (not for sale).
-    { id: 'santa', name: 'Santa Hat', desc: 'A gift from the Christmas tree', image: 'items/hats/santa.png',
-      worn: { width: 215, x: -10, y: -38 } }
+    { id: 'santa', name: 'Santa Hat', desc: 'Merry Christmas!', image: 'items/hats/santa.png',
+      worn: { width: 215, x: -9, y: -35 } }
 ];
 
 // Claude: Sent to every player so the shop, bait and inventory windows can list items, prices and effects.

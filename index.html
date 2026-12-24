@@ -1423,7 +1423,8 @@
             quests: 'sounds/quests.mp3',
             bait: 'sounds/bait.mp3',
             tree: 'sounds/tree.mp3',
-            levelup: 'sounds/levelup.mp3'
+            levelup: 'sounds/levelup.mp3',
+            items: 'sounds/items.mp3'
         };
 
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -2857,7 +2858,7 @@
         ];
 
         function openItems() {
-            //playSound('awards');
+            playSound('items');
             itemsView = 'main';
             renderItems();
             itemsWindow.showModal();
