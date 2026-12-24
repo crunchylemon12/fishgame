@@ -1424,7 +1424,8 @@
             bait: 'sounds/bait.mp3',
             tree: 'sounds/tree.mp3',
             levelup: 'sounds/levelup.mp3',
-            items: 'sounds/items.mp3'
+            items: 'sounds/items.mp3',
+            items_close: 'sounds/items_close.mp3'
         };
 
         const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -2865,6 +2866,7 @@
         }
 
         function closeItems() {
+            playSound('items_close');
             itemsWindow.close();
         }
 
