@@ -3344,6 +3344,13 @@
 
         // snow!!
         const SNOW_W = 880, SNOW_H = 520;
+        // Claude: When it snows, in New York time (-05:00 is New York's winter time zone).
+        const SNOW_START = new Date('2026-12-24T17:00:00-05:00').getTime();
+        const SNOW_END = new Date('2026-12-26T08:00:00-05:00').getTime();
+        function isSnowing() {
+            const t = Date.now();
+            return t >= SNOW_START && t < SNOW_END;
+        }
         const canvas = document.getElementById('snowfall');
         const ctx = canvas.getContext('2d');
         canvas.width = SNOW_W;
@@ -3377,7 +3384,7 @@
             lastSnow = now;
             ctx.clearRect(0, 0, SNOW_W, SNOW_H);
 
-            if (flakes.length < 80 && Math.random() < 0.10 * dt) {
+            if (isSnowing() && flakes.length < 80 && Math.random() < 0.10 * dt) {
                 flakes.push(createFlake());
             }
 
