@@ -1046,12 +1046,15 @@
         #chat.mobile #chat-badge.show { display: block; }
 
         #snowfall {
-            position: fixed;
+            position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             height: 100%;
+            z-index: 1;
             pointer-events: none;
+            /* Claude: Keeps the pixels sharp when the game is scaled up or down. */
+            image-rendering: pixelated;
         }
 
 
@@ -1077,6 +1080,7 @@
     <div id="screen">
     <div id="game" onpointerdown="cast(event)">
                 <svg id="water-glow"><polygon id="water-glow-shape" fill="#7fffe0" /></svg>
+                <canvas id="snowfall" aria-hidden="true"></canvas>
                 <div id="shop" title="Shop" onpointerdown="event.stopPropagation()" onclick="openShop()"></div>
                 <div id="bait" title="Bait" onpointerdown="event.stopPropagation()" onclick="openBait()"></div>
                 <div id="tree" title="Christmas Tree" onpointerdown="event.stopPropagation()" onclick="openTree()"></div>
@@ -1245,7 +1249,7 @@
         <button onclick="document.getElementById('equip-confirm').close()">Not now</button>
     </dialog>
 
-    <canvas id="snowfall" aria-hidden="true"></canvas>
+    
 
     
 
@@ -3339,24 +3343,19 @@
         setInterval(updateSky, 10000);
 
         // snow!!
+        const SNOW_W = 880, SNOW_H = 520;
         const canvas = document.getElementById('snowfall');
         const ctx = canvas.getContext('2d');
+        canvas.width = SNOW_W;
+        canvas.height = SNOW_H;
         let flakes = [];
         let animationId = null;
 
-        function resize() {
-            const dpr = window.devicePixelRatio || 1;
-            canvas.width = window.innerWidth * dpr;
-            canvas.height = window.innerHeight * dpr;
-            ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.scale(dpr, dpr);
-        }
-
         function createFlake() {
             return {
-                x: Math.random() * window.innerWidth,
-                y: -10,
-                radius: Math.random() * 3 + 1,
+                x: Math.random() * SNOW_W,
+                y: -4,
+                size: 2 + Math.floor(Math.random() * 3),
                 speed: Math.random() * 1 + 0.5,
                 opacity: Math.random() * 0.6 + 0.4
             };
@@ -3366,7 +3365,7 @@
         function update(now = performance.now()) {
             const dt = Math.min((now - lastSnow) / 16.7, 3);
             lastSnow = now;
-            ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            ctx.clearRect(0, 0, SNOW_W, SNOW_H);
 
             if (flakes.length < 80 && Math.random() > 0.95) {
                 flakes.push(createFlake());
@@ -3374,18 +3373,15 @@
 
             flakes = flakes.filter(f => {
                 f.y += f.speed * dt;
-                ctx.beginPath();
-                ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
                 ctx.fillStyle = `rgba(255, 255, 255, ${f.opacity})`;
-                ctx.fill();
-                return f.y < window.innerHeight + 10;
+                
+                ctx.fillRect(Math.round(f.x), Math.round(f.y), f.size, f.size);
+                return f.y < SNOW_H + 4;
             });
 
             animationId = requestAnimationFrame(update);
         }
 
-        resize();
-        window.addEventListener('resize', resize);
 
         // for those who opted for reduced motion (browser setting)
         const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -3395,7 +3391,7 @@
         prefersReduced = e.matches;
         if (prefersReduced) {
             cancelAnimationFrame(animationId);
-            ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            ctx.clearRect(0, 0, SNOW_W, SNOW_H);
         } else if (!document.hidden) {
             lastSnow = performance.now();
             update();
