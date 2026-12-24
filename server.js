@@ -191,7 +191,11 @@ const chumActive = () => Date.now() < chumUntil;
 // Claude: worn is where the hat sits, measured in player.png's own pixels (the picture is 260 wide and 360 tall):
 // Claude: width is how wide the hat is drawn, and x, y is where its top-left corner goes (y can be negative, above the picture).
 // Claude: price is only needed if it's for sale (see buy_hat). Leave price out for hats that are only given as rewards.
-const HATS = [];
+const HATS = [
+    // Claude: Christmas Eve 2026 gift from the tree (not for sale).
+    { id: 'santa', name: 'Santa Hat', desc: 'A gift from the Christmas tree', image: 'items/hats/santa.png',
+      worn: { width: 200, x: 35, y: -75 } }
+];
 
 // Claude: Sent to every player so the shop, bait and inventory windows can list items, prices and effects.
 const shopCatalog = { bobbers: BOBBERS, rods: RODS, baits: BAITS, chum: CHUM, hats: HATS };
@@ -416,10 +420,12 @@ function contractText(offer) {
 // Claude: A tree in the middle of the beach gives each player one gift per day (days start at 5 AM New York time).
 // Claude: TREE_LAST_DAY is the last day it's out (after that it disappears).
 // Claude: TREE_GIFTS: a gift for a specific day; any day not listed gives TREE_DEFAULT_GIFT.
-// Claude: A gift can have bananas and/or worms, for example { bananas: 500, worms: 10 }.
+// Claude: A gift can have bananas, worms and/or a hat (its id from HATS), for example { bananas: 500, worms: 10, hat: 'santa' }.
+// Claude: A free hat gets a red ! in the inventory. If they already own it, they just get the rest of the gift.
 const TREE_LAST_DAY = '2027-01-04';
 const TREE_DEFAULT_GIFT = { bananas: 150 };
 const TREE_GIFTS = {
+    '2026-12-24': { bananas: 150, hat: 'santa' },
     // '2026-12-25': { bananas: 500, worms: 10 },
 };
 const treeOut = day => day <= TREE_LAST_DAY;
@@ -1941,6 +1947,9 @@ wss.on('connection', (ws, req) => {
             const useWorms = wormsGift > 0 && !gear.bait;
             // Claude: Free worms get a red ! in the inventory if they had none before.
             const newKeys = wormsGift > 0 ? newBaitKeys(gear, ['worms']) : [];
+            // Claude: A hat in the gift (only if it's a real hat they don't own yet). Free, so it's marked new.
+            const hatGift = HATS.some(h => h.id === gift.hat) && !gear.hats.includes(gift.hat) ? gift.hat : null;
+            if (hatGift) newKeys.push('hat:' + hatGift);
             if (user) {
                 try {
                     // Claude: Only pays if today's gift hasn't been opened yet, checked inside the database,
@@ -1950,7 +1959,7 @@ wss.on('connection', (ws, req) => {
                         {
                             $set: { treeDay: day, ...(useWorms ? { bait: 'worms' } : {}) },
                             $inc: { bananas: bananasGift, ...(wormsGift ? { 'baits.worms': wormsGift } : {}) },
-                            ...(newKeys.length ? { $addToSet: { newItems: { $each: newKeys } } } : {})
+                            ...(newKeys.length ? { $addToSet: { newItems: { $each: newKeys }, ...(hatGift ? { hats: hatGift } : {}) } } : {})
                         },
                         { returnDocument: 'after' }
                     );
@@ -1971,11 +1980,13 @@ wss.on('connection', (ws, req) => {
                     if (useWorms) gear.bait = 'worms';
                 }
                 for (const key of newKeys) if (!gear.newItems.includes(key)) gear.newItems.push(key);
+                if (hatGift) gear.hats.push(hatGift);
             }
             treeDay = day;
             sendGear();
             sendTree();
-            ws.send(JSON.stringify({ type: 'tree_opened', bananas: bananasGift, worms: wormsGift }));
+            ws.send(JSON.stringify({ type: 'tree_opened', bananas: bananasGift, worms: wormsGift,
+                hat: hatGift ? HATS.find(h => h.id === hatGift).name : null }));
             return;
         }
 

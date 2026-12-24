@@ -1912,6 +1912,7 @@
                 const parts = [];
                 if (data.bananas) parts.push('+' + data.bananas + ' bananas');
                 if (data.worms) parts.push('+' + data.worms + ' worms');
+                if (data.hat) parts.push('a ' + data.hat);
                 showTreeMessage('You opened your gift: ' + parts.join(' and ') + '! Come back tomorrow!');
             }
         };
