@@ -194,7 +194,7 @@ const chumActive = () => Date.now() < chumUntil;
 const HATS = [
     // Claude: Christmas Eve 2026 gift from the tree (not for sale).
     { id: 'santa', name: 'Santa Hat', desc: 'A gift from the Christmas tree', image: 'items/hats/santa.png',
-      worn: { width: 200, x: 0, y: -45 } }
+      worn: { width: 215, x: 0, y: -35 } }
 ];
 
 // Claude: Sent to every player so the shop, bait and inventory windows can list items, prices and effects.
