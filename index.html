@@ -3352,7 +3352,7 @@
         let flakes = [];
         let animationId = null;
 
-        const snowImg = newImage();
+        const snowImg = new Image();
         snowImg.src = 'weather/snowflake.png'
 
         function createFlake() {
@@ -3365,7 +3365,7 @@
                 swaySpeed: 0.5 + Math.random() * 1.5,
                 swayStart: Math.random() * Math.PI * 2,
                 y: -14,
-                size: 1 + Math.floor(Math.random() * 2),
+                scale: 1 + Math.floor(Math.random() * 2),
                 speed: Math.random() * 1 + 0.5,
                 opacity: Math.random() * 0.6 + 0.4
             };
