@@ -3348,14 +3348,24 @@
         const ctx = canvas.getContext('2d');
         canvas.width = SNOW_W;
         canvas.height = SNOW_H;
+        ctx.imageSmoothingEnabled = false;
         let flakes = [];
         let animationId = null;
 
+        const snowImg = newImage();
+        snowImg.src = 'weather/snowflake.png'
+
         function createFlake() {
             return {
-                x: Math.random() * SNOW_W,
-                y: -4,
-                size: 2 + Math.floor(Math.random() * 3),
+                x: Math.random() * (SNOW_W + 150),
+                // Claude: How fast it drifts left (pixels per frame). Each flake is a little different.
+                drift: 0.2 + Math.random() * 0.3,
+                // Claude: Sway: how far it swings side to side, how fast, and where in the swing it starts.
+                swayWidth: 2 + Math.random() * 6,
+                swaySpeed: 0.5 + Math.random() * 1.5,
+                swayStart: Math.random() * Math.PI * 2,
+                y: -14,
+                size: 1 + Math.floor(Math.random() * 2),
                 speed: Math.random() * 1 + 0.5,
                 opacity: Math.random() * 0.6 + 0.4
             };
@@ -3373,11 +3383,17 @@
 
             flakes = flakes.filter(f => {
                 f.y += f.speed * dt;
-                ctx.fillStyle = `rgba(255, 255, 255, ${f.opacity})`;
-                
-                ctx.fillRect(Math.round(f.x), Math.round(f.y), f.size, f.size);
-                return f.y < SNOW_H + 4;
+                f.x -= f.drift * dt;
+                // Claude: The sway is added only when drawing, so the flake swings around its path instead of wandering off.
+                const sway = Math.sin(now / 1000 * f.swaySpeed + f.swayStart) * f.swayWidth;
+                if (snowImg.complete) {
+                    ctx.globalAlpha = f.opacity;
+                    ctx.drawImage(snowImg, Math.round(f.x + sway), Math.round(f.y), snowImg.width * f.scale, snowImg.height * f.scale);
+                }
+
+                return f.y < SNOW_H + 4 && f.x > -30;
             });
+            ctx.globalAlpha = 1;
 
             animationId = requestAnimationFrame(update);
         }
