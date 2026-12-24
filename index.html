@@ -560,6 +560,109 @@
         }
         .award-status { font-weight: bold; white-space: nowrap; }
 
+        /* items */
+        #items-btn {
+            display: block;
+            width: 64px;
+            height: 64px;
+            margin-top: 4px;
+            padding: 0;
+            border: none;
+            background: url('icons/icon_items.png') no-repeat center/contain;
+            cursor: pointer;
+        }
+        #items-btn.has-new {
+            background-image: url('icons/icon_items_new.png');
+        }
+        @media (hover: hover) {
+            #items-btn:hover {
+                background-image: url(icons/icon_items_hl.png);
+            }
+            #items-btn.has-new:hover {
+                background-image: url(icons/icon_items_new_hl.png);
+            }
+        }
+
+        /* item window */
+        #items-window {
+            width: min(520px, 92vw);
+            max-height: 85vh;
+            padding: 0;
+            border: 3px solid black;
+            border-radius: 12px;
+            background: #abd6d3;
+            overflow-y: auto;
+        }
+        #items-window::backdrop { background: rgba(0, 0, 0, 0.4); }
+        .items-inner { padding: 16px 20px; }
+        .items-inner h2 { margin: 0 0 8px; text-align: center; }
+
+        /* Claude: ── Inventory ── */
+        .items-inner h3 { margin: 6px 0; text-align: center; }
+        .inv-card {
+            background: white;
+            border: 2px solid black;
+            border-radius: 8px;
+            padding: 8px;
+            text-align: center;
+        }
+        /* Claude: The box your character is drawn in. The pictures inside are placed by drawCharacter. */
+        .inv-character { position: relative; width: 190px; height: 185px; margin: 0 auto; overflow: hidden; }
+        .inv-character img { position: absolute; }
+        .inv-name { font-size: 20px; font-weight: bold; }
+        .inv-guest { color: red; font-size: 13px; }
+        .inv-slots { display: flex; justify-content: center; gap: 8px; margin-top: 10px; }
+        .inv-slot {
+            position: relative;
+            width: 70px;
+            padding: 4px;
+            border: 2px solid black;
+            border-radius: 8px;
+            background: #fdf6dc;
+            font: inherit;
+            font-size: 13px;
+            cursor: pointer;
+        }
+        .inv-slot img { display: block; width: 40px; height: 40px; object-fit: contain; margin: 0 auto 2px; }
+        .inv-none { height: 40px; line-height: 40px; color: #999; }
+        .inv-item { position: relative; cursor: pointer; }
+        .inv-bait-img { width: 40px; height: 40px; object-fit: contain; }
+        .inv-note { text-align: center; color: #444; }
+        .inv-back {
+            font: inherit;
+            padding: 2px 10px;
+            border: 2px solid black;
+            border-radius: 8px;
+            background: #fdf6dc;
+            cursor: pointer;
+        }
+        /* Claude: The red ! in the top right corner of new items, and of the Hat / Bobber / Rod buttons. */
+        .new-badge {
+            position: absolute;
+            top: -8px;
+            right: -8px;
+            width: 22px;
+            height: 22px;
+            box-sizing: border-box;
+            border: 2px solid white;
+            border-radius: 50%;
+            background: #e62e2e;
+            color: white;
+            font-size: 14px;
+            font-weight: bold;
+            line-height: 18px;
+            text-align: center;
+            pointer-events: none;
+        }
+        /* Claude: Hats worn on the beach. */
+        .worn-hat {
+            position: absolute;
+            display: none;
+            pointer-events: none;
+        }
+
+
+
         /* quests */
         #quests {
             position: absolute;
@@ -942,6 +1045,8 @@
         }
         #chat.mobile #chat-badge.show { display: block; }
 
+
+
         /* preloading images */        
         body::after {
             content: '';
@@ -952,7 +1057,7 @@
             background-image: url('shop_hl.png'), url('quests_hl.png'), url('bait_hl.png'), url('bait_day_hl.png'),
                 url('xmastree_hl.png'), url('xmastree_gift_hl.png'), url('icons/icon_awards_hl.png'),
                 url('icons/icon_critterpedia_hl.png'), url('icons/icon_leaderboard_hl.png'),
-                url('icons/icon_music_hl.png'), url('icons/icon_music_off_hl.png');
+                url('icons/icon_music_hl.png'), url('icons/icon_music_off_hl.png'), url('icons/icon_items_new_hl.png'), url('icons/icon_items_hl.png'), url('icons/icon_items_new.png');
         }
 
     </style>
@@ -984,6 +1089,7 @@
             <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
             <button id="awards-btn" title="Awards" onpointerdown="event.stopPropagation()" onclick="openAwards()"></button>
             <button id="leaderboard-btn" title="Leaderboard" onpointerdown="event.stopPropagation()" onclick="openLeaderboard()"></button>
+            <button id="items-btn" title="Items" onpointerdown="event.stopPropagation()" onclick="openItems()"></button>
             <button id="music-btn" title="Music" onpointerdown="event.stopPropagation()" onclick="toggleMusic()"></button>
         </div>
         <div id="bananas">bananas: 0</div>
@@ -1108,6 +1214,22 @@
         <button onclick="document.getElementById('tree-window').close()">OK</button>
     </dialog>
 
+    <dialog id="items-window" onpointerdown="if (event.target === this) closeItems()">
+        <div class="items-inner">
+            <button class="shop-close" onclick="closeItems()">✕</button>
+            <h2>Inventory</h2>
+        
+            <div class="shop-columns">
+                <div id="inv-left">
+
+                </div>
+                <div id="inv-right">
+
+                </div>
+            </div>
+        </div>
+    </dialog>
+
     <dialog id="equip-confirm">
         <p id="equip-text"></p>
         <button onclick="equipJustBought()">Equip now</button>
@@ -1200,14 +1322,16 @@
             const facingLeft = x < tips.centerX;
             img.style.transform = facingLeft ? 'scaleX(-1)' : '';
             if (img._rod) img._rod.style.transform = facingLeft ? 'scaleX(-1)' : '';
+            if (img._hat) img._hat.style.transform = facingLeft ? 'scaleX(-1)' : '';
             return facingLeft ? tips.left : tips.right;
         }
         let myTips = null;
 
-        function spawnPlayer(spotIndex, rodId) {
+        function spawnPlayer(spotIndex, rodId, hatId) {
             const spot = spawnPoints[spotIndex];
             const px = spot.x * game.clientWidth;
             const py = spot.y * game.clientHeight;
+            myPos = { px, py };
             
             const box = playerBox(px, py);
             placePlayer(player, box);
@@ -1223,6 +1347,7 @@
             myLabel.style.left = box.centerX + 'px';
             myLabel.style.top = box.top + 'px';
             myBubble = makeBubble(box);
+            wearHat(player, box, hatId);
         }
 
         function cast(e) {
@@ -1648,7 +1773,7 @@
                 myName = data.name;
                 for (const section of pediaData) for (const f of section.fish) new Image().src = f.image;
                 if (!data.name) document.getElementById('pedia-guest').style.display = 'block';
-                spawnPlayer(data.spot, data.rod);
+                spawnPlayer(data.spot, data.rod, data.hat);
                 setNameLabel(document.getElementById('my-label'), data.label, data.level);
                 myLabel = data.label;
                 // for (const line of data.chat || []) addChatLine(line, true); recent chat (last 30 messages)
@@ -1662,10 +1787,10 @@
                 if (!data.name) document.getElementById('quests-guest').style.display = 'block';
                 if (!data.name) game.classList.add('guest');
                 // draws everyone who is already online
-                for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label, data.players[id].rod, data.players[id].level);
+                for (const id in data.players) addOther(id, data.players[id].spot, data.players[id].label, data.players[id].rod, data.players[id].level, data.players[id].hat);
                 
             } else if (data.type === 'spawn') {
-                addOther(data.id, data.spot, data.label, data.rod, data.level);
+                addOther(data.id, data.spot, data.label, data.rod, data.level, data.hat);
             } else if (data.type === 'caught') {
                 myCatches[data.fishId] = data.count;
                 if (data.record) myRecords[data.fishId] = data.record;
@@ -1701,6 +1826,13 @@
                         img => { if (o.bobber.style.display === 'block') animateReel(o.line, o.bobber, o.hooked, o.tip, img, finish, data.ratio || 1); },
                         finish);
                 }
+            } else if (data.type === 'look' && others[data.id]) {
+                // Claude: Someone changed their rod or hat.
+                const o = others[data.id];
+                const rod = rodById(data.rod);
+                o.tips = tipsFor(o.px, o.py, rod);
+                placeRod(o.rodEl, o.tips, rod);
+                wearHat(o.img, o.box, data.hat);
             } else if (data.type === 'reel' && others[data.id]) {
                 hideOtherLine(others[data.id]);
             } else if (data.type === 'leave' && others[data.id]) {
@@ -1714,6 +1846,7 @@
                 o.catchTag.remove();
                 o.hooked.remove();
                 o.bubble.remove();
+                if (o.img._hat) o.img._hat.remove();
                 clearTimeout(o.bubble._timer);
                 clearTimeout(o.catchTimer);
                 delete others[data.id];
@@ -1955,7 +2088,7 @@
             openChat();
         });
 
-        function addOther(id, spotIndex, label, rodId, level) {
+        function addOther(id, spotIndex, label, rodId, level, hatId) {
             const px = spawnPoints[spotIndex].x * game.clientWidth;
             const py = spawnPoints[spotIndex].y * game.clientHeight;
             const rod = rodById(rodId);
@@ -1972,6 +2105,7 @@
             game.appendChild(img);
             // Claude: Lets aimAt flip their rod together with them.
             img._rod = rodEl;
+            wearHat(img, box, hatId);
 
             // other players hooked fish
             const hooked = document.createElement('img');
@@ -2000,7 +2134,7 @@
             catchTag.style.top = box.top + 'px';
             game.appendChild(catchTag);
             const bubble = makeBubble(box);
-            others[id] = { img, bobber: b, line: l, tips, tip: null, hooked, nameTag, catchTag, catchTimer: null, rodEl, name: label, level, bubble };
+            others[id] = { img, bobber: b, line: l, tips, tip: null, hooked, nameTag, catchTag, catchTimer: null, rodEl, name: label, level, bubble, px, py, box };
         }
 
         function showAccount(name) {
@@ -2181,6 +2315,10 @@
             if (bobberInfo) bobber.style.backgroundImage = `url('${bobberInfo.image}')`;
             if (shopWindow.open) renderShop();
             if (baitWindow.open) renderBait();
+            // Claude: Inventory: the Items icon's !, the open window, and your rod and hat on the beach.
+            updateItemsIcon();
+            if (itemsWindow.open) renderItems();
+            dressMe();
             updateStatus();
         }
 
@@ -2696,6 +2834,293 @@
             sunset: 'beach_sunset.png',
             night: 'beach_night.png'
         };
+
+         // Claude: ── Inventory ── The Items window. The left side shows your character (or a list of hats, bobbers or rods),
+        // Claude: the right side shows your bait.
+        const itemsWindow = document.getElementById('items-window');
+        // Claude: What the left side shows: 'main' (your character) or one kind's list: 'hat', 'bobber' or 'rod'.
+        let itemsView = 'main';
+
+        // Claude: The kinds of equipment, in the order their buttons appear. To add a kind later, add a line here
+        // Claude: (and the matching list, owned items and equip message on the server).
+        const EQUIP_KINDS = [
+            { kind: 'hat', name: 'Hat', title: 'Hats', empty: 'No hats yet! The clothing store is coming soon.',
+              list: () => shopCatalog.hats || [], owned: () => gear.hats || [], equipped: () => gear.hat,
+              equip: id => send({ type: 'equip_hat', id }), canTakeOff: true },
+            { kind: 'bobber', name: 'Bobber', title: 'Bobbers', empty: 'No bobbers yet!',
+              list: () => shopCatalog.bobbers, owned: () => gear.bobbers, equipped: () => gear.bobber,
+              equip: id => send({ type: 'equip_bobber', id }) },
+            { kind: 'rod', name: 'Rod', title: 'Rods', empty: 'No rods yet!',
+              list: () => shopCatalog.rods, owned: () => gear.rodsOwned || [gear.rod], equipped: () => gear.rod,
+              equip: id => send({ type: 'equip_rod', id }) }
+        ];
+
+        function openItems() {
+            //playSound('awards');
+            itemsView = 'main';
+            renderItems();
+            itemsWindow.showModal();
+        }
+
+        function closeItems() {
+            itemsWindow.close();
+        }
+
+        // Claude: ── New items ── The server keeps a list like ['bait:worms', 'hat:straw'] of things you haven't clicked yet.
+        function isNew(key) {
+            return !!(gear && gear.newItems && gear.newItems.includes(key));
+        }
+        // Claude: True if any item of this kind ('hat', 'bobber' or 'rod') is new.
+        function kindHasNew(k) {
+            return k.owned().some(id => isNew(k.kind + ':' + id));
+        }
+        // Claude: True if anything in the inventory is new (bait you've already used up doesn't count).
+        function anyNewItems() {
+            if (!gear || !gear.newItems) return false;
+            return gear.newItems.some(key => !key.startsWith('bait:') || gear.baits[key.slice(5)] > 0);
+        }
+        // Claude: Clicking a new item tells the server, which removes its ! everywhere. The ! disappears right away here too.
+        function markSeen(key) {
+            if (!isNew(key)) return;
+            send({ type: 'seen_item', key });
+            gear.newItems = gear.newItems.filter(k => k !== key);
+            updateItemsIcon();
+            renderItems();
+        }
+        // Claude: The red ! badge on an item or button.
+        function newBadge() {
+            const badge = document.createElement('span');
+            badge.className = 'new-badge';
+            badge.textContent = '!';
+            return badge;
+        }
+        // Claude: Swaps the Items icon for the one with the ! while anything is new.
+        function updateItemsIcon() {
+            document.getElementById('items-btn').classList.toggle('has-new', anyNewItems());
+        }
+
+        // Claude: Draws the whole window again. Called when it opens, when you click something and when your gear changes.
+        function renderItems() {
+            const left = document.getElementById('inv-left');
+            const right = document.getElementById('inv-right');
+            left.textContent = '';
+            right.textContent = '';
+            if (!shopCatalog || !gear) return;
+            const k = EQUIP_KINDS.find(x => x.kind === itemsView);
+            if (k) renderItemList(left, k);
+            else renderCharacter(left);
+            renderItemBaits(right);
+        }
+
+        // Claude: Left side, main page: your picture, name, level and a button for each kind of equipment.
+        function renderCharacter(box) {
+            const card = document.createElement('div');
+            card.className = 'inv-card';
+            const picture = document.createElement('div');
+            picture.className = 'inv-character';
+            drawCharacter(picture);
+            const name = document.createElement('div');
+            name.className = 'inv-name';
+            setNameLabel(name, myLabel, myLevel);
+            card.append(picture, name);
+            if (!myLevel) {
+                const guest = document.createElement('div');
+                guest.className = 'inv-guest';
+                guest.textContent = 'Log in to save your items!';
+                card.append(guest);
+            }
+            const slots = document.createElement('div');
+            slots.className = 'inv-slots';
+            for (const k of EQUIP_KINDS) {
+                const slot = document.createElement('button');
+                slot.className = 'inv-slot';
+                const item = k.list().find(x => x.id === k.equipped());
+                if (item) {
+                    const img = document.createElement('img');
+                    img.src = item.image;
+                    img.alt = item.name;
+                    slot.append(img);
+                } else {
+                    const none = document.createElement('div');
+                    none.className = 'inv-none';
+                    none.textContent = 'None';
+                    slot.append(none);
+                }
+                slot.append(k.name);
+                if (kindHasNew(k)) slot.append(newBadge());
+                slot.onclick = () => { itemsView = k.kind; renderItems(); };
+                slots.append(slot);
+            }
+            card.append(slots);
+            box.append(card);
+        }
+
+        // Claude: Your character as you look on the beach: rod behind, then you, then your hat on top.
+        const INV_PLAYER_WIDTH = 90;   // Claude: How wide you're drawn in the inventory (on the beach it's PLAYER_SIZE).
+        const INV_PLAYER_LEFT = 35, INV_PLAYER_TOP = 50;   // Claude: Where the picture starts inside its box (room for the rod and hat).
+        function drawCharacter(box) {
+            const scale = INV_PLAYER_WIDTH / PLAYER_IMG_WIDTH;     // Claude: inventory pixels per player.png pixel
+            const zoom = INV_PLAYER_WIDTH / PLAYER_SIZE;           // Claude: how much bigger than on the beach
+            const rod = rodById(gear.rod);
+            const rodImg = document.createElement('img');
+            const rodScale = rod.held.size / rod.held.width * zoom;
+            rodImg.src = rod.held.image;
+            rodImg.style.width = rod.held.size * zoom + 'px';
+            rodImg.style.left = INV_PLAYER_LEFT + PLAYER_HANDS.x * scale - rod.held.handle[0] * rodScale + 'px';
+            rodImg.style.top = INV_PLAYER_TOP + PLAYER_HANDS.y * scale - rod.held.handle[1] * rodScale + 'px';
+            const me = document.createElement('img');
+            me.src = 'player.png';
+            me.style.width = INV_PLAYER_WIDTH + 'px';
+            me.style.left = INV_PLAYER_LEFT + 'px';
+            me.style.top = INV_PLAYER_TOP + 'px';
+            box.append(rodImg, me);
+            const hat = hatById(gear.hat);
+            if (hat) {
+                const hatImg = document.createElement('img');
+                placeHat(hatImg, hat, INV_PLAYER_LEFT, INV_PLAYER_TOP, scale);
+                box.append(hatImg);
+            }
+        }
+
+        // Claude: Left side, list page: every hat, bobber or rod you own, with Equip buttons and a ! on new ones.
+        function renderItemList(box, k) {
+            const back = document.createElement('button');
+            back.className = 'inv-back';
+            back.textContent = '← Back';
+            back.onclick = () => { itemsView = 'main'; renderItems(); };
+            const title = document.createElement('h3');
+            title.textContent = k.title;
+            box.append(back, title);
+            const owned = k.list().filter(item => k.owned().includes(item.id));
+            if (!owned.length) {
+                const note = document.createElement('p');
+                note.className = 'inv-note';
+                note.textContent = k.empty;
+                box.append(note);
+                return;
+            }
+            for (const item of owned) {
+                const key = k.kind + ':' + item.id;
+                const row = document.createElement('div');
+                row.className = 'shop-item inv-item';
+                const img = document.createElement('img');
+                img.src = item.image;
+                img.alt = item.name;
+                const info = document.createElement('div');
+                info.className = 'shop-info';
+                const name = document.createElement('div');
+                name.className = 'shop-name';
+                name.textContent = item.name;
+                info.append(name);
+                const about = item.luck ? 'Luck x' + item.luck : item.desc;
+                if (about) {
+                    const desc = document.createElement('div');
+                    desc.textContent = about;
+                    info.append(desc);
+                }
+                let button;
+                if (k.equipped() === item.id) {
+                    button = k.canTakeOff ? shopButton('Take off', false, () => k.equip(null)) : shopButton('Equipped', true);
+                    if (!k.canTakeOff) button.classList.add('equipped');
+                } else {
+                    button = shopButton('Equip', false, () => k.equip(item.id));
+                }
+                row.append(img, info, button);
+                if (isNew(key)) row.append(newBadge());
+                // Claude: Clicking anywhere on the row (the button too) counts as seeing it.
+                row.onclick = () => markSeen(key);
+                box.append(row);
+            }
+        }
+
+        // Claude: Right side: every bait you have, with Use / Stop using. New baits are added on the server (BAITS).
+        function renderItemBaits(box) {
+            const title = document.createElement('h3');
+            title.textContent = 'Bait';
+            box.append(title);
+            const owned = shopCatalog.baits.filter(b => gear.baits[b.id] > 0);
+            if (!owned.length) {
+                const note = document.createElement('p');
+                note.className = 'inv-note';
+                note.textContent = 'No bait! Get some at the bait shop.';
+                box.append(note);
+                return;
+            }
+            for (const b of owned) {
+                const key = 'bait:' + b.id;
+                const inUse = gear.bait === b.id;
+                const row = document.createElement('div');
+                row.className = inUse ? 'bait-row in-use inv-item' : 'bait-row inv-item';
+                // Claude: Baits can have a picture later: add image: 'items/baits/worms.png' to them on the server.
+                if (b.image) {
+                    const img = document.createElement('img');
+                    img.className = 'inv-bait-img';
+                    img.src = b.image;
+                    img.alt = b.name;
+                    row.append(img);
+                }
+                const info = document.createElement('div');
+                info.className = 'bait-info';
+                const name = document.createElement('div');
+                name.className = 'bait-name';
+                name.textContent = b.name + (inUse ? ' (in use)' : '');
+                const desc = document.createElement('div');
+                desc.textContent = b.desc;
+                const left = document.createElement('div');
+                left.textContent = gear.baits[b.id] + ' fish left';
+                info.append(name, desc, left);
+                const button = inUse
+                    ? shopButton('Stop using', false, () => send({ type: 'use_bait', id: null }))
+                    : shopButton('Use', false, () => send({ type: 'use_bait', id: b.id }));
+                row.append(info, button);
+                if (isNew(key)) row.append(newBadge());
+                row.onclick = () => markSeen(key);
+                box.append(row);
+            }
+        }
+
+        // Claude: ── Hats ── Finds a hat in the catalog (null for no hat).
+        function hatById(id) {
+            return (shopCatalog && shopCatalog.hats || []).find(h => h.id === id) || null;
+        }
+        // Claude: Puts a hat picture on a player drawn with its top-left corner at (left, top), at scale pixels per player.png pixel.
+        // Claude: hat.worn on the server says where it goes, in player.png's own pixels.
+        function placeHat(el, hat, left, top, scale) {
+            el.src = hat.worn.image || hat.image;
+            el.style.width = hat.worn.width * scale + 'px';
+            el.style.left = left + hat.worn.x * scale + 'px';
+            el.style.top = top + hat.worn.y * scale + 'px';
+        }
+        // Claude: Puts a hat on a player on the beach, or takes it off (no hat). box is from playerBox.
+        function wearHat(img, box, hatId) {
+            if (!img._hat) {
+                img._hat = document.createElement('img');
+                img._hat.className = 'worn-hat';
+                img._hat.alt = '';
+                game.appendChild(img._hat);
+            }
+            const hat = hatById(hatId);
+            if (!hat) {
+                img._hat.style.display = 'none';
+                return;
+            }
+            placeHat(img._hat, hat, box.left, box.top, box.scale);
+            // Claude: Flips around the middle of the body, so it stays on the head when the player turns around.
+            img._hat.style.transformOrigin = (box.centerX - parseFloat(img._hat.style.left)) + 'px 50%';
+            img._hat.style.transform = img.style.transform;
+            img._hat.style.display = 'block';
+        }
+        // Claude: Draws your own rod and hat again after you change them.
+        let myPos = null;
+        function dressMe() {
+            if (!myPos || !gear || !shopCatalog) return;
+            const rod = rodById(gear.rod);
+            myTips = tipsFor(myPos.px, myPos.py, rod);
+            placeRod(document.getElementById('my-rod'), myTips, rod);
+            rodTip = player.style.transform ? myTips.left : myTips.right;
+            wearHat(player, playerBox(myPos.px, myPos.py), gear.hat);
+        }
+
 
 
         // time stuff

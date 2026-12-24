@@ -183,21 +183,52 @@ let chumUntil = 0;
 let chumBuying = false;
 const chumActive = () => Date.now() < chumUntil;
 
-// Claude: Sent to every player so the shop and bait windows can list items, prices and effects.
-const shopCatalog = { bobbers: BOBBERS, rods: RODS, baits: BAITS, chum: CHUM };
+// Claude: ── Hats ──────────────────────────────────────────────────────────────────────
+// Claude: Hats are worn on the player's head, on the beach and in the inventory. To add one, put its picture in items/hats/
+// Claude: and add a line like this (never change an id once people own it):
+// Claude:   { id: 'straw', name: 'Straw Hat', desc: 'Keeps the sun off', image: 'items/hats/straw.png', price: 500,
+// Claude:     worn: { width: 150, x: 55, y: -20 } },
+// Claude: worn is where the hat sits, measured in player.png's own pixels (the picture is 260 wide and 360 tall):
+// Claude: width is how wide the hat is drawn, and x, y is where its top-left corner goes (y can be negative, above the picture).
+// Claude: price is only needed if it's for sale (see buy_hat). Leave price out for hats that are only given as rewards.
+const HATS = [];
+
+// Claude: Sent to every player so the shop, bait and inventory windows can list items, prices and effects.
+const shopCatalog = { bobbers: BOBBERS, rods: RODS, baits: BAITS, chum: CHUM, hats: HATS };
+
+// Claude: ── New items ─────────────────────────────────────────────────────────────────
+// Claude: newItems in the database lists items a player got but hasn't clicked yet, like 'bait:worms' or 'hat:straw'.
+// Claude: The inventory shows a red ! on them. Bought items are never new (you know you bought them).
+const ITEM_LISTS = { bait: BAITS, hat: HATS, rod: RODS, bobber: BOBBERS };
+function isItemKey(key) {
+    if (typeof key !== 'string') return false;
+    const [kind, itemId] = key.split(':');
+    return Object.hasOwn(ITEM_LISTS, kind) && ITEM_LISTS[kind].some(x => x.id === itemId);
+}
+// Claude: The "new" keys for free bait: only baits they had none of before (getting more of a bait you have isn't new).
+function newBaitKeys(gear, baitIds) {
+    return baitIds.filter(baitId => !(gear.baits[baitId] > 0)).map(baitId => 'bait:' + baitId);
+}
 
 // Claude: Reads a player's items from their database record, filling in the free starter items and ignoring anything unknown.
 function gearFrom(record) {
     const owned = Array.isArray(record && record.bobbers) ? record.bobbers.filter(id => BOBBERS.some(b => b.id === id)) : [];
     if (!owned.includes(BOBBERS[0].id)) owned.unshift(BOBBERS[0].id);
     const bobber = record && owned.includes(record.bobber) ? record.bobber : BOBBERS[0].id;
-    const rod = record && RODS.some(r => r.id === record.rod) ? record.rod : RODS[0].id;
+    // Claude: Rods they own (everyone has the first one). Upgrade levels are saved separately, in rods.
+    const rodsOwned = Array.isArray(record && record.rodsOwned) ? record.rodsOwned.filter(id => RODS.some(r => r.id === id)) : [];
+    if (!rodsOwned.includes(RODS[0].id)) rodsOwned.unshift(RODS[0].id);
+    const rod = record && rodsOwned.includes(record.rod) ? record.rod : RODS[0].id;
     const rods = record && record.rods && typeof record.rods === 'object' ? record.rods : {};
+    // Claude: Hats they own, and the one they're wearing (null = no hat).
+    const hats = Array.isArray(record && record.hats) ? record.hats.filter(id => HATS.some(h => h.id === id)) : [];
+    const hat = record && hats.includes(record.hat) ? record.hat : null;
     // Claude: How many fish of each bait are left, and which bait is in use (only if some is left).
     const baits = {};
     for (const b of BAITS) baits[b.id] = Math.max(0, Number(record && record.baits && record.baits[b.id]) || 0);
     const bait = record && baits[record.bait] > 0 ? record.bait : null;
-    return { bobbers: owned, bobber, rod, rods, baits, bait };
+    const newItems = Array.isArray(record && record.newItems) ? record.newItems.filter(isItemKey) : [];
+    return { bobbers: owned, bobber, rod, rods, rodsOwned, hats, hat, baits, bait, newItems };
 }
 
 // Claude: ── Daily quests ──────────────────────────────────────────────────────────────
@@ -1107,8 +1138,17 @@ wss.on('connection', (ws, req) => {
         levels: { wait: levelOf('wait'), bar: levelOf('bar'), window: levelOf('window') },
         zoneWidth: upgradeValue('bar'),
         biteWindow: upgradeValue('window'),
-        baits: gear.baits, bait: gear.bait
+        baits: gear.baits, bait: gear.bait,
+        rodsOwned: gear.rodsOwned, hats: gear.hats, hat: gear.hat,
+        newItems: gear.newItems
     }));
+    // Claude: Tells everyone else this player's rod or hat changed, so it's drawn right on the beach.
+    const showLook = () => {
+        if (!players[id]) return;
+        players[id].rod = gear.rod;
+        players[id].hat = gear.hat;
+        broadcast({ type: 'look', id, rod: gear.rod, hat: gear.hat }, ws);
+    };
     // Claude: This player's stats for awards, worked out from what the server already has.
     const awardStats = () => {
         // Claude: For each rod: its saved upgrade levels, kept within each upgrade's real range.
@@ -1337,6 +1377,7 @@ wss.on('connection', (ws, req) => {
                 type: 'init', id, spot, players,
                 level: myLevel(),
                 rod: gear.rod,
+                hat: gear.hat,
                 name: user ? user.name : null,
                 label,
                 bananas,
@@ -1354,8 +1395,8 @@ wss.on('connection', (ws, req) => {
             sendTree();
             // Claude: The label and rod are stored with the spot, so players who join later see everyone's names and rods.
             sendXp();
-            players[id] = { spot, label, rod: gear.rod, level: myLevel() };
-            broadcast({ type: 'spawn', id, spot, label, rod: gear.rod, level: myLevel() }, ws);
+            players[id] = { spot, label, rod: gear.rod, hat: gear.hat, level: myLevel() };
+            broadcast({ type: 'spawn', id, spot, label, rod: gear.rod, hat: gear.hat, level: myLevel() }, ws);
             joining = false;
             return;
         }
@@ -1568,7 +1609,9 @@ wss.on('connection', (ws, req) => {
                     // Claude: Only goes through if they have enough bananas, checked inside the database.
                     const updated = await usersDb.findOneAndUpdate(
                         { _id: user._id, bananas: { $gte: item.price }, ['baits.' + item.id]: { $not: { $gte: item.uses } } },
-                        { $inc: { bananas: -item.price, ['baits.' + item.id]: item.uses, baitsBought: 1 }, ...(useNow ? { $set: { bait: item.id } } : {}) },
+                        // Claude: Buying a bait also clears its red ! (you know you have it now).
+                        { $inc: { bananas: -item.price, ['baits.' + item.id]: item.uses, baitsBought: 1 }, $pull: { newItems: 'bait:' + item.id },
+                            ...(useNow ? { $set: { bait: item.id } } : {}) },
                         { returnDocument: 'after' }
                     );
                     if (!updated) {
@@ -1587,6 +1630,7 @@ wss.on('connection', (ws, req) => {
                 if (bananas < item.price) return shopError('Not enough bananas.');
                 bananas -= item.price;
                 gear.baits[item.id] += item.uses;
+                gear.newItems = gear.newItems.filter(k => k !== 'bait:' + item.id);
                 counts.baitsBought++;
                 if (useNow) gear.bait = item.id;
             }
@@ -1659,6 +1703,94 @@ wss.on('connection', (ws, req) => {
                 }
             }
             gear.bobber = data.id;
+            sendGear();
+            return;
+        }
+
+        // Claude: ── Inventory ── Wear a hat they own, or take it off (id null).
+        if (data.type === 'equip_hat') {
+            const hatId = data.id === null ? null : gear.hats.includes(data.id) ? data.id : undefined;
+            if (hatId === undefined) return;
+            if (user) {
+                try {
+                    await usersDb.updateOne({ _id: user._id }, { $set: { hat: hatId } });
+                } catch (err) {
+                    console.error('Equipping a hat failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            }
+            gear.hat = hatId;
+            sendGear();
+            showLook();
+            return;
+        }
+
+        // Claude: Switch to another rod they own. Each rod keeps its own upgrade levels.
+        if (data.type === 'equip_rod') {
+            if (!gear.rodsOwned.includes(data.id)) return;
+            if (user) {
+                try {
+                    await usersDb.updateOne({ _id: user._id }, { $set: { rod: data.id } });
+                } catch (err) {
+                    console.error('Equipping a rod failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            }
+            gear.rod = data.id;
+            sendGear();
+            showLook();
+            return;
+        }
+
+        // Claude: Buying a hat or rod, for a future clothing store or rod shop. Only items with a price can be bought.
+        // Claude: Works like buy_bobber: the bananas and "already owned" are checked inside the database.
+        if (data.type === 'buy_hat' || data.type === 'buy_rod') {
+            const isHat = data.type === 'buy_hat';
+            const item = (isHat ? HATS : RODS).find(x => x.id === data.id);
+            if (!item || !(item.price > 0)) return;
+            const field = isHat ? 'hats' : 'rodsOwned';
+            const owned = isHat ? gear.hats : gear.rodsOwned;
+            if (owned.includes(item.id)) return shopError('You already have that.');
+            if (user) {
+                try {
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id, bananas: { $gte: item.price }, [field]: { $ne: item.id } },
+                        { $inc: { bananas: -item.price }, $addToSet: { [field]: item.id } },
+                        { returnDocument: 'after' }
+                    );
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        sendGear();
+                        return shopError('Not enough bananas.');
+                    }
+                    bananas = updated.bananas;
+                    gear = gearFrom(updated);
+                } catch (err) {
+                    console.error('Buying a ' + (isHat ? 'hat' : 'rod') + ' failed:', err);
+                    return shopError('Something went wrong. Please try again.');
+                }
+            } else {
+                if (bananas < item.price) return shopError('Not enough bananas.');
+                bananas -= item.price;
+                owned.push(item.id);
+            }
+            sendGear();
+            ws.send(JSON.stringify({ type: 'bought', kind: isHat ? 'hat' : 'rod', id: item.id }));
+            return;
+        }
+
+        // Claude: They clicked a new item in the inventory, so its red ! goes away (on every device).
+        if (data.type === 'seen_item') {
+            if (!gear.newItems.includes(data.key)) return;
+            if (user) {
+                try {
+                    await usersDb.updateOne({ _id: user._id }, { $pull: { newItems: data.key } });
+                } catch (err) {
+                    console.error('Clearing a new item failed:', err);
+                    return;
+                }
+            }
+            gear.newItems = gear.newItems.filter(k => k !== data.key);
             sendGear();
             return;
         }
@@ -1807,6 +1939,8 @@ wss.on('connection', (ws, req) => {
             const bananasGift = gift.bananas || 0, wormsGift = gift.worms || 0;
             // Claude: Free worms go into use if no other bait is in use.
             const useWorms = wormsGift > 0 && !gear.bait;
+            // Claude: Free worms get a red ! in the inventory if they had none before.
+            const newKeys = wormsGift > 0 ? newBaitKeys(gear, ['worms']) : [];
             if (user) {
                 try {
                     // Claude: Only pays if today's gift hasn't been opened yet, checked inside the database,
@@ -1815,7 +1949,8 @@ wss.on('connection', (ws, req) => {
                         { _id: user._id, treeDay: { $ne: day } },
                         {
                             $set: { treeDay: day, ...(useWorms ? { bait: 'worms' } : {}) },
-                            $inc: { bananas: bananasGift, ...(wormsGift ? { 'baits.worms': wormsGift } : {}) }
+                            $inc: { bananas: bananasGift, ...(wormsGift ? { 'baits.worms': wormsGift } : {}) },
+                            ...(newKeys.length ? { $addToSet: { newItems: { $each: newKeys } } } : {})
                         },
                         { returnDocument: 'after' }
                     );
@@ -1835,6 +1970,7 @@ wss.on('connection', (ws, req) => {
                     gear.baits.worms += wormsGift;
                     if (useWorms) gear.bait = 'worms';
                 }
+                for (const key of newKeys) if (!gear.newItems.includes(key)) gear.newItems.push(key);
             }
             treeDay = day;
             sendGear();
@@ -1915,6 +2051,8 @@ wss.on('connection', (ws, req) => {
             const freeBait = !gear.bait ? ['golden', 'lure', 'worms'].find(b => freeBaits[b] > 0) || null : null;
             const baitIncs = {};
             for (const [baitId, uses] of Object.entries(freeBaits)) if (uses > 0 && BAITS.some(b => b.id === baitId)) baitIncs['baits.' + baitId] = uses;
+            // Claude: Free bait gets a red ! in the inventory if they had none of it before.
+            const newKeys = newBaitKeys(gear, Object.keys(baitIncs).map(key => key.slice(6)));
             if (user) {
                 try {
                     // Claude: Only pays if this contract is still active and finished in the database, so Collect can't pay twice.
@@ -1922,7 +2060,8 @@ wss.on('connection', (ws, req) => {
                         { _id: user._id, 'contracts.active': level, 'contracts.progress': { $gte: offer.goal } },
                         {
                             $set: { contracts: next, ...(freeBait ? { bait: freeBait } : {}) },
-                            $inc: { bananas: info.reward, ...baitIncs }
+                            $inc: { bananas: info.reward, ...baitIncs },
+                            ...(newKeys.length ? { $addToSet: { newItems: { $each: newKeys } } } : {})
                         },
                         { returnDocument: 'after' }
                     );
@@ -1942,6 +2081,7 @@ wss.on('connection', (ws, req) => {
                 bananas += info.reward;
                 for (const [key, uses] of Object.entries(baitIncs)) gear.baits[key.slice(6)] += uses;
                 if (freeBait) gear.bait = freeBait;
+                for (const key of newKeys) if (!gear.newItems.includes(key)) gear.newItems.push(key);
                 contracts = next;
             }
             sendGear();
