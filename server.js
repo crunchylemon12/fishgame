@@ -182,6 +182,17 @@ let chumUntil = 0;
 // Claude: True while someone's chum purchase is being saved, so two people can't buy it at the same moment.
 let chumBuying = false;
 const chumActive = () => Date.now() < chumUntil;
+// Claude: Mythic Chum: only from the Christmas tree (one per player). It's for the whole server for a short time, one chum at a time.
+// Claude: It doesn't make bites quicker; it boosts Mythic fish a lot and Legendary fish a little.
+const MYTHIC_CHUM = { name: 'Mythic Chum', desc: 'Much better odds for Mythic fish, a little better for Legendary', minutes: 10, boost: { Mythic: 10, Legendary: 1.5 } };
+// Claude: The rarity boosts of the Mythic Chum running now (null = a normal chum, or none).
+let chumBoost = null;
+// Claude: Multiplies two boost tables together, so a bait's boost and the chum's boost both count.
+function mergeBoosts(a, b) {
+    const out = { ...a };
+    for (const [rarity, mult] of Object.entries(b)) out[rarity] = (out[rarity] || 1) * mult;
+    return out;
+}
 
 // Claude: ── Hats ──────────────────────────────────────────────────────────────────────
 // Claude: Hats are worn on the player's head, on the beach and in the inventory. To add one, put its picture in items/hats/
@@ -232,7 +243,9 @@ function gearFrom(record) {
     for (const b of BAITS) baits[b.id] = Math.max(0, Number(record && record.baits && record.baits[b.id]) || 0);
     const bait = record && baits[record.bait] > 0 ? record.bait : null;
     const newItems = Array.isArray(record && record.newItems) ? record.newItems.filter(isItemKey) : [];
-    return { bobbers: owned, bobber, rod, rods, rodsOwned, hats, hat, baits, bait, newItems };
+    // Claude: Mythic Chums they're holding (from the Christmas tree). Used one at a time.
+    const mythicChums = Math.max(0, Number(record && record.mythicChums) || 0);
+    return { bobbers: owned, bobber, rod, rods, rodsOwned, hats, hat, baits, bait, newItems, mythicChums };
 }
 
 // Claude: ── Daily quests ──────────────────────────────────────────────────────────────
@@ -420,13 +433,15 @@ function contractText(offer) {
 // Claude: A tree in the middle of the beach gives each player one gift per day (days start at 5 AM New York time).
 // Claude: TREE_LAST_DAY is the last day it's out (after that it disappears).
 // Claude: TREE_GIFTS: a gift for a specific day; any day not listed gives TREE_DEFAULT_GIFT.
-// Claude: A gift can have bananas, worms and/or a hat (its id from HATS), for example { bananas: 500, worms: 10, hat: 'santa' }.
+// Claude: A gift can have bananas, worms, golden (Golden Bait uses; 10 = 1 pack), mythicChum (count) and/or a hat (its id from HATS),
+// Claude: for example { bananas: 500, worms: 10, hat: 'santa' }. Mythic Chums only come from gifts like this, never from quests or the shop.
 // Claude: A free hat gets a red ! in the inventory. If they already own it, they just get the rest of the gift.
 const TREE_LAST_DAY = '2027-01-04';
 const TREE_DEFAULT_GIFT = { bananas: 150 };
 const TREE_GIFTS = {
     '2026-12-24': { bananas: 150, hat: 'santa' },
-    // '2026-12-25': { bananas: 500, worms: 10 },
+    // Claude: Christmas 2026: 750 bananas, 10 Golden Bait uses (a 10-use pack) and 1 Mythic Chum.
+    '2026-12-25': { bananas: 750, golden: 10, mythicChum: 1 },
 };
 const treeOut = day => day <= TREE_LAST_DAY;
 const treeGiftFor = day => TREE_GIFTS[day] || TREE_DEFAULT_GIFT;
@@ -1146,7 +1161,7 @@ wss.on('connection', (ws, req) => {
         biteWindow: upgradeValue('window'),
         baits: gear.baits, bait: gear.bait,
         rodsOwned: gear.rodsOwned, hats: gear.hats, hat: gear.hat,
-        newItems: gear.newItems
+        newItems: gear.newItems, mythicChums: gear.mythicChums
     }));
     // Claude: Tells everyone else this player's rod or hat changed, so it's drawn right on the beach.
     const showLook = () => {
@@ -1391,7 +1406,7 @@ wss.on('connection', (ws, req) => {
                 catches,
                 records,
                 shop: shopCatalog,
-                chumUntil: chumActive() ? chumUntil : 0
+                chumUntil: chumActive() ? chumUntil : 0, chumMythic: chumActive() && !!chumBoost
             }));
             sendGear();
             sendAwards();
@@ -1421,7 +1436,9 @@ wss.on('connection', (ws, req) => {
                 biteAt = Date.now();
                 // Claude: The fish is picked now, using the bobber and bait in use at the moment it bites.
                 const bait = BAITS.find(b => b.id === gear.bait && gear.baits[b.id] > 0) || null;
-                const fish = pickFish(equippedBobber().luck * (bait && bait.luck ? bait.luck : 1), (bait && bait.boost) || {});
+                // Claude: A Mythic Chum running right now boosts its rarities for everyone, on top of the bait.
+                const fish = pickFish(equippedBobber().luck * (bait && bait.luck ? bait.luck : 1),
+                    mergeBoosts((bait && bait.boost) || {}, chumActive() && chumBoost ? chumBoost : {}));
                 hookedFish = { ...fish, ...rollSize(fish.sizeRange), baitId: bait ? bait.id : null };
                 // Claude: Only the zone size is sent, not the fish, so players can't tell what bit before catching it.
                 if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'bite', zone: ZONE_BY_RARITY[fish.rarity] || 1 }));
@@ -1429,7 +1446,8 @@ wss.on('connection', (ws, req) => {
                 // Claude: A random wait between the shortest and longest for this player's Faster Bites level.
                 const [shortest, longest] = upgradeValue('wait');
                 // Claude: Chum makes every wait shorter while it's active.
-                const chum = chumActive() ? CHUM.waitMultiplier : 1;
+                // Claude: A Mythic Chum doesn't change the waits, only the odds.
+                const chum = chumActive() && !chumBoost ? CHUM.waitMultiplier : 1;
                 return (shortest + Math.random() * (longest - shortest)) * 1000 * chum;
             })());
             // Claude: Only the fields the game uses are sent on, so nobody can slip in anything else.
@@ -1663,6 +1681,41 @@ wss.on('connection', (ws, req) => {
             return;
         }
 
+        if (data.type === 'use_mythic_chum') {
+            // Claude: Same rule as chum: only one chum at a time.
+            if (chumActive() || chumBuying) return shopError('Chum is already active.');
+            if (gear.mythicChums < 1) return shopError('You have no Mythic Chum.');
+            chumBuying = true;
+            try {
+                if (user) {
+                    // Claude: Only uses one if they have one, checked inside the database.
+                    const updated = await usersDb.findOneAndUpdate(
+                        { _id: user._id, mythicChums: { $gte: 1 } },
+                        { $inc: { mythicChums: -1 } },
+                        { returnDocument: 'after' }
+                    );
+                    if (!updated) {
+                        await reloadUser(user._id);
+                        sendGear();
+                        return shopError('You have no Mythic Chum.');
+                    }
+                    gear = gearFrom(updated);
+                } else {
+                    gear.mythicChums -= 1;
+                }
+                chumUntil = Date.now() + MYTHIC_CHUM.minutes * 60000;
+                chumBoost = MYTHIC_CHUM.boost;
+            } catch (err) {
+                console.error('Using Mythic Chum failed:', err);
+                return shopError('Something went wrong. Please try again.');
+            } finally {
+                chumBuying = false;
+            }
+            sendGear();
+            broadcast({ type: 'chum', until: chumUntil, by: players[id].label, mythic: true });
+            return;
+        }
+
         if (data.type === 'buy_chum') {
             // Claude: Chum can't be bought while it's still going (or while someone else's purchase is being saved).
             if (chumActive() || chumBuying) return shopError('Chum is already active.');
@@ -1685,6 +1738,7 @@ wss.on('connection', (ws, req) => {
                     bananas -= CHUM.price;
                 }
                 chumUntil = Date.now() + CHUM.minutes * 60000;
+                chumBoost = null;
                 counts.chumsBought++;
             } catch (err) {
                 console.error('Buying chum failed:', err);
@@ -1943,10 +1997,12 @@ wss.on('connection', (ws, req) => {
             if (!treeOut(day) || treeDay === day) return sendTree();
             const gift = treeGiftFor(day);
             const bananasGift = gift.bananas || 0, wormsGift = gift.worms || 0;
+            // Claude: Golden Bait (uses) and Mythic Chums from the gift.
+            const goldenGift = gift.golden || 0, mythicChumGift = gift.mythicChum || 0;
             // Claude: Free worms go into use if no other bait is in use.
             const useWorms = wormsGift > 0 && !gear.bait;
             // Claude: Free worms get a red ! in the inventory if they had none before.
-            const newKeys = wormsGift > 0 ? newBaitKeys(gear, ['worms']) : [];
+            const newKeys = newBaitKeys(gear, [...(wormsGift > 0 ? ['worms'] : []), ...(goldenGift > 0 ? ['golden'] : [])]);
             // Claude: A hat in the gift (only if it's a real hat they don't own yet). Free, so it's marked new.
             const hatGift = HATS.some(h => h.id === gift.hat) && !gear.hats.includes(gift.hat) ? gift.hat : null;
             if (hatGift) newKeys.push('hat:' + hatGift);
@@ -1958,7 +2014,7 @@ wss.on('connection', (ws, req) => {
                         { _id: user._id, treeDay: { $ne: day } },
                         {
                             $set: { treeDay: day, ...(useWorms ? { bait: 'worms' } : {}) },
-                            $inc: { bananas: bananasGift, ...(wormsGift ? { 'baits.worms': wormsGift } : {}) },
+                            $inc: { bananas: bananasGift, ...(wormsGift ? { 'baits.worms': wormsGift } : {}), ...(goldenGift ? { 'baits.golden': goldenGift } : {}), ...(mythicChumGift ? { mythicChums: mythicChumGift } : {}) },
                             ...(newKeys.length ? { $addToSet: { newItems: { $each: newKeys }, ...(hatGift ? { hats: hatGift } : {}) } } : {})
                         },
                         { returnDocument: 'after' }
@@ -1980,12 +2036,14 @@ wss.on('connection', (ws, req) => {
                     if (useWorms) gear.bait = 'worms';
                 }
                 for (const key of newKeys) if (!gear.newItems.includes(key)) gear.newItems.push(key);
+                if (goldenGift) gear.baits.golden += goldenGift;
+                if (mythicChumGift) gear.mythicChums += mythicChumGift;
                 if (hatGift) gear.hats.push(hatGift);
             }
             treeDay = day;
             sendGear();
             sendTree();
-            ws.send(JSON.stringify({ type: 'tree_opened', bananas: bananasGift, worms: wormsGift,
+            ws.send(JSON.stringify({ type: 'tree_opened', bananas: bananasGift, worms: wormsGift, golden: goldenGift, mythicChum: mythicChumGift,
                 hat: hatGift ? HATS.find(h => h.id === hatGift).name : null }));
             return;
         }
