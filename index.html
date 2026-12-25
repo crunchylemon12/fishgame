@@ -3066,16 +3066,23 @@
             }
         }
 
-        // Claude: Mythic Chum in the inventory: how many they have, and a button to use one (only one chum runs at a time).
+        
+        // Claude: Mythic Chum in the inventory: a card like the bait rows, with a Use button (only one chum runs at a time).
         function renderMythicChum(box) {
             if (!gear || !gear.mythicChums) return;
             const title = document.createElement('h3');
             title.textContent = 'Mythic Chum';
             box.append(title);
             const row = document.createElement('div');
-            row.className = 'inv-item';
+            row.className = 'bait-row inv-item';
             const info = document.createElement('div');
-            info.textContent = 'Mythic Chum x' + gear.mythicChums + ': much better odds for Mythic fish for 10 minutes.';
+            info.className = 'bait-info';
+            const name = document.createElement('div');
+            name.className = 'bait-name';
+            name.textContent = 'Mythic Chum x' + gear.mythicChums;
+            const desc = document.createElement('div');
+            desc.textContent = 'Much better odds for Mythic fish, a little better for Legendary, for 10 minutes.';
+            info.append(name, desc);
             const busy = chumUntil > Date.now();
             row.append(info, shopButton(busy ? 'Chum running' : 'Use', busy, () => send({ type: 'use_mythic_chum' })));
             box.append(row);
