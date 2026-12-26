@@ -1,27 +1,33 @@
-// Claude: Serves the game, handles Discord login, saves bananas in MongoDB and relays multiplayer messages.
+// Claude: Serves the game, handles Google login, saves bananas in MongoDB and relays multiplayer messages.
 const express = require('express');
 const http = require('http');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { MongoClient } = require('mongodb');
+const { OAuth2Client } = require('google-auth-library');
 
 // Claude: Secrets come from environment variables (Render's Environment tab), never from the code.
-const { DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET, DISCORD_REDIRECT_URI, MONGODB_URI } = process.env;
+// Claude: GOOGLE_CLIENT_ID comes from Google Cloud Console. ADMIN_KEY is a long random password you make up,
+// Claude: used to create codes that move old Discord accounts to Google.
+const { GOOGLE_CLIENT_ID, ADMIN_KEY, MONGODB_URI } = process.env;
+// Claude: Checks Google's sign-in proof. It downloads Google's public keys now and then and reuses them.
+const googleClient = new OAuth2Client();
 
-// Claude: users holds { _id: Discord id, name, bananas }. sessions holds { _id: login token, userId, createdAt }.
-// Claude: logins holds logins in progress: { _id: state sent to Discord, loginKey, userId (once Discord says who it is), createdAt }.
+// Claude: users holds { _id, name, bananas, googleSub }. googleSub is Google's id for the player. Players from before Google
+// Claude: keep their Discord id as _id (so their progress stays); newer players have an _id starting with "g-".
+// Claude: sessions holds { _id: login token, userId, createdAt }. linkCodes holds { _id: code, userId, createdAt }.
 const mongo = new MongoClient(MONGODB_URI);
 const db = mongo.db('fishing');
 const usersDb = db.collection('users');
 const sessionsDb = db.collection('sessions');
-const loginsDb = db.collection('logins');
+const linkCodesDb = db.collection('linkCodes');
 // Claude: weekly holds one record per week: { _id: week's start date, biggest: {...}, rarest: {...} } for the leaderboard.
 const weeklyDb = db.collection('weekly');
 
 // Claude: How long a login lasts: about 6 months (182 days), in seconds.
 const SESSION_SECONDS = 60 * 60 * 24 * 182;
-// Claude: How long someone has to finish logging in with Discord: 10 minutes, in seconds.
-const LOGIN_SECONDS = 60 * 10;
+// Claude: How long a code for moving an old account to Google works: 7 days, in seconds.
+const LINK_CODE_SECONDS = 60 * 60 * 24 * 7;
 
 const app = express();
 const server = http.createServer(app);
@@ -685,7 +691,7 @@ function addChat(entry) {
 }
 
 // Claude: ── Leaderboard ───────────────────────────────────────────────────────────────
-// Claude: Weeks start Sunday at QUEST_RESET_HOUR (5 AM New York time). Only Discord players are on it (guests aren't saved).
+// Claude: Weeks start Sunday at QUEST_RESET_HOUR (5 AM New York time). Only logged-in players are on it (guests aren't saved).
 // Claude: It's worked out at most once every LEADERBOARD_SECONDS and shared, so many players opening it doesn't slow the database.
 const LEADERBOARD_SIZE = 10;
 const LEADERBOARD_SECONDS = 30;
@@ -756,18 +762,7 @@ function getCookie(req, name) {
     return null;
 }
 
-// Claude: Makes text safe to put inside HTML, so a Discord name can't add tags to the page.
-function escapeHtml(text) {
-    return String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-}
-
-// Claude: Sends the player back to the game with a short reason, so the page can show what went wrong.
-// Claude: The reasons are fixed words (never Discord's own text), so nothing unexpected ends up on the page.
-function loginFailed(res, reason) {
-    res.redirect('/?login_error=' + reason);
-}
-
-// Claude: Creates a login session for a Discord user and returns the cookie that holds it.
+// Claude: Creates a login session for a player and returns the cookie that holds it.
 async function createSessionCookie(userId) {
     const token = crypto.randomBytes(32).toString('hex');
     await sessionsDb.insertOne({ _id: token, userId, createdAt: new Date() });
@@ -783,153 +778,133 @@ async function getUser(req) {
     return usersDb.findOne({ _id: session.userId });
 }
 
-// Claude: Finishes a login that Discord completed in a different browser (for example the Discord app's built-in browser on iPhone).
-// Claude: The login_key cookie proves this is the browser that tapped "Log in with Discord", so nobody else can claim the login.
-async function claimFinishedLogin(req, res) {
-    const loginKey = getCookie(req, 'login_key');
-    if (!loginKey) return;
-    // Claude: findOneAndDelete makes sure a finished login can only be claimed once.
-    const finished = await loginsDb.findOneAndDelete({ loginKey, userId: { $ne: null } });
-    if (!finished) return;
-    res.append('Set-Cookie', await createSessionCookie(finished.userId));
-    res.append('Set-Cookie', 'login_key=; Path=/; Max-Age=0');
-}
-
-// Claude: Runs before the game page is sent, so a login finished elsewhere is picked up when the game is opened or refreshed.
-app.use(async (req, res, next) => {
-    if (req.method === 'GET' && (req.path === '/' || req.path === '/index.html')) {
-        try {
-            await claimFinishedLogin(req, res);
-        } catch (err) {
-            console.error('Claiming login failed:', err);
-        }
-    }
-    next();
-});
-
-
 app.get('/ping', (req, res) => res.type('text').send('ok'));
 app.use(express.static(__dirname));
 
-// Claude: Step 1 of login: remembers this login, then sends the player to Discord.
-// Claude: "state" goes to Discord and comes back, so the server knows which login is finishing.
-// Claude: "loginKey" stays in this browser as a cookie, so only this browser can claim the login later.
-app.get('/login', async (req, res) => {
+// Claude: ── Google login ────────────────────────────────────────────────────────────
+// Claude: The player signs in with Google in their own browser. The page then sends Google's signed proof ("credential")
+// Claude: here, and the server checks the signature before trusting it.
+
+// Claude: Old links to /login open the sign-in window on the game page.
+app.get('/login', (req, res) => res.redirect('/?signin=1'));
+
+// Claude: The client ID isn't a secret; the page needs it to show Google's button.
+app.get('/auth/config', (req, res) => res.json({ clientId: GOOGLE_CLIENT_ID || null }));
+
+// Claude: Only accepts requests sent by the game's own page, so another website can't log someone in without them knowing.
+function fromOurPage(req) {
+    if (!req.is('application/json')) return false;
+    const origin = req.get('origin');
+    if (!origin) return true;
+    try { return new URL(origin).host === req.get('host'); } catch { return false; }
+}
+
+// Claude: Returns Google's id for this player, or null if the proof is fake, expired or made for another website.
+// Claude: Only the id is used. Their real name and email are never saved.
+async function googleIdFrom(credential) {
+    if (!GOOGLE_CLIENT_ID || typeof credential !== 'string') return null;
     try {
-        const state = crypto.randomBytes(16).toString('hex');
-        const loginKey = crypto.randomBytes(16).toString('hex');
-        await loginsDb.insertOne({ _id: state, loginKey, userId: null, createdAt: new Date() });
-        res.setHeader('Set-Cookie', `login_key=${loginKey}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${LOGIN_SECONDS}`);
-        const params = new URLSearchParams({
-            client_id: DISCORD_CLIENT_ID,
-            redirect_uri: DISCORD_REDIRECT_URI,
-            response_type: 'code',
-            // Claude: "identify" only asks for their id and name, nothing else.
-            scope: 'identify',
-            state
-        });
-        res.redirect('https://discord.com/oauth2/authorize?' + params);
+        const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: GOOGLE_CLIENT_ID });
+        return ticket.getPayload().sub || null;
     } catch (err) {
-        console.error('Starting login failed:', err);
-        loginFailed(res, 'server');
+        console.log('Google login rejected:', err.message.slice(0, 200));
+        return null;
+    }
+}
+
+async function logIn(res, userId, extra) {
+    res.setHeader('Set-Cookie', await createSessionCookie(userId));
+    res.json({ ok: true, ...extra });
+}
+
+const authBody = express.json({ limit: '10kb' });
+
+// Claude: Step 1: sign in. Known Google accounts log straight in. Someone still logged in from the Discord days gets their
+// Claude: account linked. Anyone else is asked for a code or a nickname (see /auth/google/finish).
+app.post('/auth/google', authBody, async (req, res) => {
+    try {
+        if (!fromOurPage(req)) return res.status(403).json({ error: 'Please sign in from the game page.' });
+        const sub = await googleIdFrom(req.body.credential);
+        if (!sub) return res.status(401).json({ error: 'Google sign-in failed. Please try again.' });
+        const known = await usersDb.findOne({ googleSub: sub });
+        if (known) return await logIn(res, known._id);
+        const current = await getUser(req);
+        if (current && !current.googleSub) {
+            await usersDb.updateOne({ _id: current._id, googleSub: { $exists: false } }, { $set: { googleSub: sub } });
+            return await logIn(res, current._id, { linked: true });
+        }
+        res.json({ needsAccount: true });
+    } catch (err) {
+        console.error('Google login failed:', err);
+        res.status(500).json({ error: 'Something went wrong. Please try again.' });
     }
 });
 
-// Claude: Step 2 of login: Discord sends the player back here with a one-time code.
-// Claude: On iPhone this can open in a different browser from the one the player started in.
-app.get('/auth/discord/callback', async (req, res) => {
+// Claude: A nickname is 2 to 16 letters, numbers, spaces or _ -, with no banned words, not a "Guest" name and not taken.
+async function checkNickname(raw) {
+    const name = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+    if (!/^[A-Za-z0-9 _-]{2,16}$/.test(name)) return { error: 'Use 2 to 16 letters, numbers, spaces, _ or -.' };
+    const lower = name.toLowerCase();
+    const squashed = lower.replace(/[ _-]/g, '');
+    if (cleanChat(name) !== name || cleanChat(squashed) !== squashed || squashed.startsWith('guest')) {
+        return { error: "You can't use that name." };
+    }
+    const everyone = await usersDb.find({}, { projection: { name: 1 } }).toArray();
+    if (everyone.some(u => String(u.name || '').toLowerCase() === lower)) return { error: 'That name is taken.' };
+    return { name };
+}
+
+// Claude: Step 2, for a Google account the game hasn't seen: either a code (keep old Discord progress) or a nickname (new player).
+app.post('/auth/google/finish', authBody, async (req, res) => {
     try {
-        const { code, state, error } = req.query;
-        // Claude: Discord sends ?error=access_denied when the player presses Cancel instead of Authorize.
-        if (error === 'access_denied') return loginFailed(res, 'cancelled');
-        if (!code || !state) return loginFailed(res, 'discord');
+        if (!fromOurPage(req)) return res.status(403).json({ error: 'Please sign in from the game page.' });
+        const { credential, code, nickname } = req.body;
+        const sub = await googleIdFrom(credential);
+        if (!sub) return res.status(401).json({ error: 'Google sign-in expired. Please sign in again.' });
+        const known = await usersDb.findOne({ googleSub: sub });
+        if (known) return await logIn(res, known._id);
 
-        // Claude: The state must match a login started in the last 10 minutes that hasn't been used yet.
-        const pending = await loginsDb.findOne({ _id: String(state) });
-        if (!pending || pending.userId) {
-            console.log('Login failed: unknown, expired or already used state');
-            return loginFailed(res, 'expired');
+        if (code) {
+            const cleanCode = String(code).toUpperCase().replace(/[^A-Z0-9]/g, '');
+            // Claude: findOneAndDelete makes sure each code works only once.
+            const found = await linkCodesDb.findOneAndDelete({ _id: cleanCode });
+            if (!found) return res.status(400).json({ error: "That code doesn't work. Check it, or ask for a new one." });
+            const result = await usersDb.updateOne({ _id: found.userId, googleSub: { $exists: false } }, { $set: { googleSub: sub } });
+            if (!result.modifiedCount) return res.status(400).json({ error: 'That account is already linked to Google.' });
+            return await logIn(res, found.userId, { linked: true });
         }
 
-        // Claude: Trades the code for an access token. This needs the client secret, so it can only happen on the server.
-        const tokenRes = await fetch('https://discord.com/api/oauth2/token', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            body: new URLSearchParams({
-                client_id: DISCORD_CLIENT_ID,
-                client_secret: DISCORD_CLIENT_SECRET,
-                grant_type: 'authorization_code',
-                code: String(code),
-                redirect_uri: DISCORD_REDIRECT_URI
-            })
-        });
-        if (!tokenRes.ok) {
-            // Claude: Logs Discord's reply so the cause shows in Render's Logs (for example a 429 rate limit and how long it lasts).
-            const body = (await tokenRes.text()).slice(0, 200);
-            console.log('Login failed: Discord rejected the code', tokenRes.status,
-                'retry-after', tokenRes.headers.get('retry-after'),
-                'scope', tokenRes.headers.get('x-ratelimit-scope'),
-                body);
-            return loginFailed(res, tokenRes.status === 429 ? 'rate_limited' : 'discord');
-        }
-        const tokenData = await tokenRes.json();
-
-        // Claude: Uses the token to ask Discord who this is.
-        const userRes = await fetch('https://discord.com/api/users/@me', {
-            headers: { Authorization: 'Bearer ' + tokenData.access_token }
-        });
-        if (!userRes.ok) {
-            // Claude: Same detail for the request that asks Discord who the player is.
-            const body = (await userRes.text()).slice(0, 200);
-            console.log('Login failed: could not get the Discord user', userRes.status,
-                'retry-after', userRes.headers.get('retry-after'),
-                'scope', userRes.headers.get('x-ratelimit-scope'),
-                body);
-            return loginFailed(res, userRes.status === 429 ? 'rate_limited' : 'discord');
-        }
-        const discordUser = await userRes.json();
-
-        // Claude: global_name is their display name. Older accounts may only have username.
-        const name = discordUser.global_name || discordUser.username;
-
-        // Claude: Creates the user with 0 bananas the first time, and updates their name every time.
-        await usersDb.updateOne(
-            { _id: discordUser.id },
-            { $set: { name }, $setOnInsert: { bananas: 0 } },
-            { upsert: true }
-        );
-
-        // Claude: Same browser that started the login: log them in right here, like before.
-        if (getCookie(req, 'login_key') === pending.loginKey) {
-            await loginsDb.deleteOne({ _id: pending._id });
-            res.setHeader('Set-Cookie', [
-                await createSessionCookie(discordUser.id),
-                'login_key=; Path=/; Max-Age=0'
-            ]);
-            return res.redirect('/');
-        }
-
-        // Claude: Different browser (for example the Discord app's built-in browser): mark the login as finished,
-        // Claude: and tell the player to go back. The game picks it up the next time it loads in their original browser.
-        await loginsDb.updateOne({ _id: pending._id }, { $set: { userId: discordUser.id } });
-        res.send(`<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Logged in</title>
-    <style>
-        body { font-family: 'Comic Sans MS', 'Comic Sans', cursive; text-align: center; padding: 40px 20px; }
-    </style>
-</head>
-<body>
-    <h1>You're logged in, ${escapeHtml(name)}!</h1>
-    <p>Go back to the browser where you tapped "Log in with Discord" and open or refresh the game.</p>
-</body>
-</html>`);
+        const checked = await checkNickname(nickname);
+        if (checked.error) return res.status(400).json({ error: checked.error });
+        const userId = 'g-' + crypto.randomBytes(12).toString('hex');
+        await usersDb.insertOne({ _id: userId, googleSub: sub, name: checked.name, bananas: 0 });
+        await logIn(res, userId);
     } catch (err) {
-        console.error('Login failed:', err);
-        loginFailed(res, 'server');
+        console.error('Finishing Google login failed:', err);
+        res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }
+});
+
+// Claude: For you only: makes a one-time code that moves an old account to Google. Open in your browser:
+// Claude: /admin/link-code?key=YOUR_ADMIN_KEY&user=THEIR_DISCORD_ID
+// Claude: Only send a code to the Discord account with that ID, because whoever has the code gets the account.
+app.get('/admin/link-code', async (req, res) => {
+    try {
+        const given = Buffer.from(String(req.query.key || ''));
+        const real = Buffer.from(ADMIN_KEY || '');
+        // Claude: A missing or short ADMIN_KEY turns this page off.
+        if (real.length < 16 || given.length !== real.length || !crypto.timingSafeEqual(given, real)) return res.status(404).send('Not found');
+        const user = await usersDb.findOne({ _id: String(req.query.user || '') });
+        if (!user) return res.type('text').send('No player has that ID.');
+        if (user.googleSub) return res.type('text').send(user.name + ' is already linked to Google.');
+        // Claude: 10 characters, leaving out look-alikes such as O and 0.
+        const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        const code = Array.from({ length: 10 }, () => letters[crypto.randomInt(letters.length)]).join('');
+        await linkCodesDb.insertOne({ _id: code, userId: user._id, createdAt: new Date() });
+        res.set('Cache-Control', 'no-store').type('text').send('Code for ' + user.name + ': ' + code + ' (works once, for 7 days)');
+    } catch (err) {
+        console.error('Making a link code failed:', err);
+        res.status(500).send('Something went wrong.');
     }
 });
 
@@ -1018,11 +993,11 @@ function validSpot(x, y) {
 const players = {};
 let nextId = 1;
 
-// Claude: Which connection each logged-in Discord account is playing on: Discord id -> { ws, id }.
+// Claude: Which connection each logged-in account is playing on: user id -> { ws, id }.
 // Claude: Only one connection per account is allowed, so a new one replaces the old one.
 const onlineUsers = new Map();
 
-// Claude: Disconnects an older connection of the same account. Their login is kept, so they can reconnect without Discord.
+// Claude: Disconnects an older connection of the same account. Their login is kept, so they can reconnect without signing in again.
 function kickConnection(old) {
     // Claude: Removes them from the beach right away, so their spot is free for the new connection.
     if (players[old.id]) {
@@ -1073,11 +1048,11 @@ wss.on('connection', (ws, req) => {
     const userReady = getUser(req).catch(() => null);
     // Claude: Guests' bananas live only here and are lost when they disconnect.
     let bananas = 0;
-    // Claude: How many of each fish this player has caught, by fish id. Saved for Discord users; guests lose it when they leave.
+    // Claude: How many of each fish this player has caught, by fish id. Saved for logged-in players; guests lose it when they leave.
     let catches = {};
-    // Claude: Owned bobbers, the equipped bobber and rod, and upgrade levels. Saved for Discord users; guests lose it when they leave.
+    // Claude: Owned bobbers, the equipped bobber and rod, and upgrade levels. Saved for logged-in players; guests lose it when they leave.
     let gear = gearFrom(null);
-    // Claude: How many stages of each award this player has collected, and whether they've opened the Critterpedia. Saved for Discord users.
+    // Claude: How many stages of each award this player has collected, and whether they've opened the Critterpedia. Saved for logged-in players.
     let claimed = stagesFrom(null);
     let openedPedia = false;
     // Claude: Today's quest progress. savedDay is which day is in the database, so a new day gets saved before progress is added.
@@ -1087,9 +1062,9 @@ wss.on('connection', (ws, req) => {
     let casting = false;
     // Claude: The fish on the line: picked when it bites (so the minigame can be harder for rare fish), caught if the player wins.
     let hookedFish = null;
-    // Claude: This player's biggest of each fish, by fish id (in inches). Saved for Discord users.
+    // Claude: This player's biggest of each fish, by fish id (in inches). Saved for logged-in players.
     let records = {};
-    // Claude: Counts for awards: bait packs bought, fish caught using bait, chums bought, daily quests finished. Saved for Discord users.
+    // Claude: Counts for awards: bait packs bought, fish caught using bait, chums bought, daily quests finished. Saved for logged-in players.
     let counts = { baitsBought: 0, baitFish: 0, chumsBought: 0, questsDone: 0 };
     const countsFrom = record => ({
         baitsBought: Number(record && record.baitsBought) || 0,
@@ -1097,15 +1072,15 @@ wss.on('connection', (ws, req) => {
         chumsBought: Number(record && record.chumsBought) || 0,
         questsDone: Number(record && record.questsDone) || 0
     });
-    // Claude: The day this player last opened a tree gift ("YYYY-MM-DD"). Saved for Discord users as treeDay.
+    // Claude: The day this player last opened a tree gift ("YYYY-MM-DD"). Saved for logged-in players as treeDay.
     let treeDay = null;
-    // Claude: This player's contracts (see CONTRACTS). Saved for Discord users.
+    // Claude: This player's contracts (see CONTRACTS). Saved for logged-in players.
     let contracts = contractsFrom(null, questDay(), 1, 'guest ' + id);
     // Claude: Which week this player's weekly fish count in the database belongs to (so a new week starts from 0).
     let savedWeek = null;
     // Claude: When this player last asked for the leaderboard, to stop spam.
     let lastLeaderboardAt = 0;
-    // Claude: This player's total XP (Discord players only; guests have no level), and when they last sent a chat message.
+    // Claude: This player's total XP (logged-in players only; guests have no level), and when they last sent a chat message.
     let xp = 0;
     let lastChatAt = 0;
     const myLevel = () => (user0 ? levelInfo(xp).level : null);
@@ -1386,13 +1361,13 @@ wss.on('connection', (ws, req) => {
                         console.error('Counting leaderboard totals failed:', err);
                     }
                 }
-                // Claude: Same Discord account already playing somewhere else: disconnect that one.
+                // Claude: Same account already playing somewhere else: disconnect that one.
                 const old = onlineUsers.get(user._id);
                 if (old && old.ws !== ws) kickConnection(old);
                 onlineUsers.set(user._id, { ws, id });
             }
             const spot = pickSpot();
-            // Claude: The name shown above this player's head: their Discord name, or "Guest" plus their id.
+            // Claude: The name shown above this player's head: their name, or "Guest" plus their id.
             const label = user ? user.name : 'Guest ' + id;
             ws.send(JSON.stringify({
                 type: 'init', id, spot, players,
@@ -1400,6 +1375,8 @@ wss.on('connection', (ws, req) => {
                 rod: gear.rod,
                 hat: gear.hat,
                 name: user ? user.name : null,
+                // Claude: False for someone still on their old Discord login, so the page can offer the switch.
+                google: !!(user && user.googleSub),
                 label,
                 bananas,
                 critterpedia,
@@ -1496,7 +1473,7 @@ wss.on('connection', (ws, req) => {
                 questIncs['daily.bonus'] = 1;
             }
             const earned = fishBananas + bonus;
-            // Claude: XP for this fish (only Discord players have levels).
+            // Claude: XP for this fish (only logged-in players have levels).
             const xpGained = user ? XP_BY_RARITY[fish.rarity] || 1 : 0;
             const newRecord = fish.size > (Number(records[fish.id]) || 0);
             if (newRecord) records[fish.id] = fish.size;
@@ -2180,7 +2157,7 @@ wss.on('connection', (ws, req) => {
         }
 
         if (data.type === 'chat') {
-            if (!user) return chatToMe('Log in with Discord to chat.');
+            if (!user) return chatToMe('Log in to chat.');
             if (now - lastChatAt < CHAT_COOLDOWN_MS) return chatToMe("You're sending messages too fast.");
             const text = cleanChat(data.text);
             if (!text) return;
@@ -2239,10 +2216,12 @@ process.on('unhandledRejection', err => console.error('Unhandled error:', err));
 
 const PORT = process.env.PORT || 3000;
 // Claude: Connects to MongoDB before starting. The expiry rules delete old sessions after SESSION_SECONDS
-// Claude: and unfinished logins after LOGIN_SECONDS, automatically.
+// Claude: and unused link codes after LINK_CODE_SECONDS, automatically.
 mongo.connect().then(async () => {
     await ensureExpiryRule(sessionsDb, SESSION_SECONDS);
-    await ensureExpiryRule(loginsDb, LOGIN_SECONDS);
+    await ensureExpiryRule(linkCodesDb, LINK_CODE_SECONDS);
+    // Claude: One Google account can only belong to one player.
+    await usersDb.createIndex({ googleSub: 1 }, { unique: true, sparse: true });
     // Claude: Old weekly records are deleted after a year.
     await ensureExpiryRule(weeklyDb, 60 * 60 * 24 * 366);
     server.listen(PORT, () => console.log('Listening on port ' + PORT));

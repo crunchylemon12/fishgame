@@ -8,6 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Comic+Neue:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://accounts.google.com/gsi/client" async></script>
     <style>
         body {
             margin: 0;
@@ -1066,7 +1067,39 @@
             image-rendering: pixelated;
         }
 
-
+        /* Claude: ── Google sign-in window ── */
+        #signin-window {
+            width: min(360px, 90vw);
+            box-sizing: border-box;
+            border: 3px solid black;
+            border-radius: 12px;
+            background: #fdf6dc;
+            padding: 16px 20px;
+            text-align: center;
+        }
+        #signin-window::backdrop { background: rgba(0, 0, 0, 0.4); }
+        #signin-window h2 { margin: 0 0 8px; }
+        #signin-google { display: flex; justify-content: center; min-height: 44px; }
+        #signin-more { display: none; }
+        #signin-window input {
+            font: inherit;
+            font-size: 16px;
+            width: 170px;
+            padding: 4px 6px;
+            border: 2px solid black;
+            border-radius: 6px;
+            user-select: text;
+            -webkit-user-select: text;
+        }
+        #signin-window button {
+            font: inherit;
+            padding: 4px 12px;
+            border: 2px solid black;
+            border-radius: 8px;
+            background: #7ed957;
+            cursor: pointer;
+        }
+        #signin-error { color: red; min-height: 1.2em; margin: 8px 0; }
 
         /* preloading images */        
         body::after {
@@ -1106,7 +1139,7 @@
         <img id="player" src="player.png" alt="Player" style="display: none">
         <div id="my-label" class="name-label"></div>
         <div id="top-left">
-            <div id="account"><a href="/login">Log in with Discord to save progress!</a></div>
+            <div id="account"><a href="/login">Log in with Google to save progress!</a></div>
             <div id="xp"><div id="xp-bar"><div id="xp-fill"></div></div><span id="xp-text"></span></div>
             <button id="critterpedia-btn" title="Critterpedia" onpointerdown="event.stopPropagation()" onclick="openPedia()"></button>
             <button id="awards-btn" title="Awards" onpointerdown="event.stopPropagation()" onclick="openAwards()"></button>
@@ -1145,14 +1178,14 @@
             <h2>Critterpedia</h2>
 
             <!-- warning for guests to log in -->
-            <p id="pedia-guest"><a href="/login">Log in to Discord</a> to save your progress!</p>
+            <p id="pedia-guest"><a href="/login">Log in with Google</a> to save your progress!</p>
 
             <div id="pedia-list"></div>
         </div>
     </dialog>
 
     <dialog id="logout-confirm">
-        <p>Are you sure you want to log out of Discord?</p>
+        <p>Are you sure you want to log out?</p>
         <button onclick="location.href = '/logout'">Log out</button>
         <button onclick="document.getElementById('logout-confirm').close()">Cancel</button>
     </dialog>
@@ -1161,7 +1194,7 @@
         <div class="shop-inner">
             <button class="shop-close" onclick="closeShop()">✕</button>
             <h2>Shop</h2>
-            <p id="shop-guest" class="guest-warning"><a href="/login">Log in to Discord</a> to save your progress!</p>
+            <p id="shop-guest" class="guest-warning"><a href="/login">Log in with Google</a> to save your progress!</p>
             <p id="shop-bananas"></p>
             <p id="shop-error"></p>
             <div class="shop-columns">
@@ -1182,7 +1215,7 @@
         <div class="awards-inner">
             <button class="shop-close" onclick="closeAwards()">✕</button>
             <h2>Awards</h2>
-            <p id="awards-guest" class="guest-warning"><a href="/login">Log in to Discord</a> to save your progress!</p>
+            <p id="awards-guest" class="guest-warning"><a href="/login">Log in with Google</a> to save your progress!</p>
             <div id="awards-list"></div>
         </div>
     </dialog>
@@ -1192,7 +1225,7 @@
             <button class="shop-close" onclick="closeQuests()">✕</button>
             <h2>Daily Quests</h2>
             <p id="quests-reset"></p>
-            <p id="quests-guest" class="guest-warning"><a href="/login">Log in to Discord</a> to save your progress!</p>
+            <p id="quests-guest" class="guest-warning"><a href="/login">Log in with Google</a> to save your progress!</p>
             <div id="quests-list"></div>
             <h3>Contracts</h3>
             <p id="contracts-note"></p>
@@ -1205,7 +1238,7 @@
         <div class="bait-inner">
             <button class="shop-close" onclick="closeBait()">✕</button>
             <h2>Bait</h2>
-            <p id="bait-guest" class="guest-warning"><a href="/login">Log in to Discord</a> to save your progress!</p>
+            <p id="bait-guest" class="guest-warning"><a href="/login">Log in with Google</a> to save your progress!</p>
             <p id="bait-bananas"></p>
             <p id="bait-error"></p>
             <h3>Your bait</h3>
@@ -1250,6 +1283,21 @@
                 </div>
             </div>
         </div>
+    </dialog>
+
+    <dialog id="signin-window">
+        <h2>Sign in</h2>
+        <div id="signin-google"></div>
+        <div id="signin-more">
+            <p><b>Played before with Discord?</b><br>Enter your code to keep your progress.</p>
+            <input id="signin-code" maxlength="20" autocomplete="off" placeholder="Code">
+            <button onclick="finishSignIn('code')">Keep progress</button>
+            <p><b>New here?</b><br>Pick a nickname (not your real name).</p>
+            <input id="signin-name" maxlength="16" autocomplete="off" placeholder="Nickname">
+            <button onclick="finishSignIn('nickname')">Start</button>
+        </div>
+        <p id="signin-error"></p>
+        <button onclick="document.getElementById('signin-window').close()">Close</button>
     </dialog>
 
     <dialog id="equip-confirm">
@@ -1808,6 +1856,7 @@
                 chumMythic = !!data.chumMythic;
                 if (!data.name) document.getElementById('bait-guest').style.display = 'block';
                 showAccount(data.name);
+                if (data.name && !data.google) showSwitchLink();
                 bananaDisplay.textContent = 'bananas: ' + data.bananas;
                 if (!data.name) document.getElementById('shop-guest').style.display = 'block';
                 if (!data.name) document.getElementById('awards-guest').style.display = 'block';
@@ -2073,7 +2122,7 @@
         }
 
         function updateChatPlaceholder(loggedIn) {
-            chatInput.placeholder = loggedIn ? 'Say something...' : 'Log in with Discord to chat';
+            chatInput.placeholder = loggedIn ? 'Say something...' : 'Log in with Google to chat';
             chatInput.disabled = !loggedIn;
             chatBox.classList.toggle('mobile', isMobile);
         }
@@ -3473,7 +3522,77 @@
         }
         });
 
-
+        // Claude: ── Google sign-in ──
+        const signinWindow = document.getElementById('signin-window');
+        let googleCredential = null, googleReady = false;
+ 
+        const signinError = text => { document.getElementById('signin-error').textContent = text; };
+ 
+        // Claude: Sends something to the server and returns its answer.
+        async function postAuth(url, body) {
+            try {
+                const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                return await res.json();
+            } catch {
+                return { error: "Couldn't reach the server. Please try again." };
+            }
+        }
+ 
+        async function openSignIn() {
+            signinError('');
+            document.getElementById('signin-more').style.display = 'none';
+            if (!signinWindow.open) signinWindow.showModal();
+            if (!window.google) return signinError("Google's sign-in didn't load. Refresh the page and try again.");
+            if (!googleReady) {
+                const config = await (await fetch('/auth/config')).json();
+                if (!config.clientId) return signinError("Sign-in isn't set up yet.");
+                google.accounts.id.initialize({ client_id: config.clientId, callback: onGoogleSignIn });
+                googleReady = true;
+            }
+            google.accounts.id.renderButton(document.getElementById('signin-google'), { theme: 'outline', size: 'large' });
+        }
+ 
+        // Claude: Google calls this after the player picks their account.
+        async function onGoogleSignIn(response) {
+            googleCredential = response.credential;
+            signinError('');
+            const answer = await postAuth('/auth/google', { credential: googleCredential });
+            if (answer.ok) location.replace('/');
+            else if (answer.needsAccount) document.getElementById('signin-more').style.display = 'block';
+            else signinError(answer.error);
+        }
+ 
+        // Claude: For a Google account the game hasn't seen: kind is 'code' or 'nickname'.
+        async function finishSignIn(kind) {
+            const value = document.getElementById(kind === 'code' ? 'signin-code' : 'signin-name').value.trim();
+            if (!value) return signinError(kind === 'code' ? 'Enter your code first.' : 'Enter a nickname first.');
+            const answer = await postAuth('/auth/google/finish', { credential: googleCredential, [kind]: value });
+            if (answer.ok) location.replace('/');
+            else signinError(answer.error);
+        }
+ 
+        // Claude: Every "Log in" link opens the sign-in window instead of leaving the page.
+        document.addEventListener('click', e => {
+            if (!e.target.closest('a[href="/login"]')) return;
+            e.preventDefault();
+            openSignIn();
+        });
+ 
+        // Claude: For someone still on their old Discord login: a link that moves their account to Google.
+        function showSwitchLink() {
+            const link = document.createElement('a');
+            link.href = '/login';
+            link.textContent = '(Switch to Google)';
+            link.onpointerdown = e => e.stopPropagation();
+            document.getElementById('account').append(' ', link);
+        }
+ 
+        // Claude: Old /login bookmarks arrive as /?signin=1. 'load' waits for Google's script.
+        window.addEventListener('load', () => {
+            if (!new URLSearchParams(location.search).has('signin')) return;
+            history.replaceState(null, '', location.pathname);
+            openSignIn();
+        });
 
         // error handling
         const LOGIN_ERRORS = {
