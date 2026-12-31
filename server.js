@@ -253,13 +253,16 @@ setInterval(() => {
     if (secondsWaited < every) return;     // Claude: not time yet
     secondsWaited = 0;
     if (!isFireworkNight()) return;
-    broadcast({
-        type: 'firework',
-        kind: pickOne([1, 2]),
-        color: pickOne(FIREWORK_COLORS),
-        x: 200 + Math.random() * 480,
-        y: -5 + Math.random() * 20
-    });
+    const delay = Math.random() * 1000;     // Claude: 0 to 1 second
+    setTimeout(() => {
+        broadcast({
+            type: 'firework',
+            kind: pickOne([1, 2]),
+            color: pickOne(FIREWORK_COLORS),
+            x: 200 + Math.random() * 480,
+            y: -5 + Math.random() * 20
+        });
+    }, delay);
 }, 1000);
 
 
