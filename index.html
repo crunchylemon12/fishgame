@@ -3674,7 +3674,10 @@
                 if (t < RISE_MS) {
                     fwCtx.drawImage(f.frames[0], left, f.y + 35 * (1 - t / RISE_MS)); // part a
                 } else if (t < RISE_MS + BURST_MS) {
-                    playSound('firework');
+                    if (!f.boomed) {   
+                        f.boomed = true;       
+                        playSound('firework');
+                    }
                     fwCtx.drawImage(f.frames[1], left, f.y); // part b
                 } else {
                     fwCtx.globalAlpha = Math.max(0, 1 - (t - RISE_MS - BURST_MS) / FADE_MS); // part c
