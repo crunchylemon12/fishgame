@@ -3619,6 +3619,17 @@
         const fwCanvas = document.getElementById('fireworks');
         const fwCtx = fwCanvas.getContext('2d');
 
+        // pointd across top of hill
+        const SKY_EDGE = [[0, 112], [60, 108], [120, 99], [210, 89], [300, 87], [540, 87], [620, 92], [690, 95], [760, 105], [830, 116], [880, 123]];
+
+        // creating path along sky edge points for clipping purposes
+        fwCtx.beginPath();
+        fwCtx.moveTo(0, 0);
+        for (const [x, y] of SKY_EDGE) fwCtx.lineTo(x, y);
+        fwCtx.lineTo(880, 0);
+        fwCtx.clip();
+
+    
         const fwFrames = {};
 
         for (const kind of [1, 2]) {
