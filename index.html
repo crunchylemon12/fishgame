@@ -1112,6 +1112,13 @@
         }
         #signin-error { color: red; min-height: 1.2em; margin: 8px 0; }
 
+        #fireworks {
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+        }
+
         /* preloading images */        
         body::after {
             content: '';
@@ -1133,6 +1140,7 @@
     <div id="screen">
     <div id="game" onpointerdown="cast(event)">
                 <svg id="water-glow"><polygon id="water-glow-shape" fill="#7fffe0" /></svg>
+                <canvas id="fireworks" width="880" height="520" aria-hidden="true"></canvas>
                 <canvas id="snowfall" aria-hidden="true"></canvas>
                 <div id="shop" title="Shop" onpointerdown="event.stopPropagation()" onclick="openShop()"></div>
                 <div id="bait" title="Bait" onpointerdown="event.stopPropagation()" onclick="openBait()"></div>
@@ -1996,6 +2004,8 @@
             } else if (data.type === 'tree') {
                 treeData = data;
                 updateTree();
+            } else if (data.type === 'firework') {
+                launchFirework(data);
             } else if (data.type === 'tree_opened') {
                 const parts = [];
                 if (data.bananas) parts.push('+' + data.bananas + ' bananas');
@@ -3604,6 +3614,63 @@
             history.replaceState(null, '', location.pathname);
             openSignIn();
         });
+
+        // fireworks!
+        const fwCanvas = document.getElementById('fireworks');
+        const fwCtx = fwCanvas.getContext('2d');
+
+        const fwFrames = {};
+
+        for (const kind of [1, 2]) {
+            fwFrames[kind] = ['a', 'b', 'c'].map(letter => {
+                const img = new Image();
+                img.src = 'fireworks/firework' + kind + letter + '.png';
+                return img;
+            })
+        }
+
+        // coloring the fireworks
+        function tint(img, color) {
+            const copy = document.createElement('canvas');
+            copy.width = img.width;
+            copy.height = img.height;
+            const c = copy.getContext('2d');
+            c.drawImage(img, 0, 0);
+            c.globalCompositeOperation = 'source-in'; // only paint where drawing is
+            c.fillStyle = color;
+            c.fillRect(0, 0, copy.width, copy.height);
+            return copy;
+        }
+
+        let fireworks = [];
+        const RISE_MS = 600, BURST_MS = 300, FADE_MS = 700;
+
+        function launchFirework(data) {
+            if (currentPhase !== 'night' || document.hidden) return;
+            const frames = fwFrames[data.kind];
+            if (!frames.every(img => img.complete && img.width)) return;
+            fireworks.push({ frames: frames.map(img => tint(img, data.color)), x: data.x, y: data.y, start: performance.now() });
+            if (fireworks.length === 1) requestAnimationFrame(drawFireworks);
+        }
+
+        function drawFireworks(now) {
+            fwCtx.clearRect(0, 0, fwCanvas.width, fwCanvas.height);
+            fireworks = fireworks.filter(f => {
+                const t = Math.max(0, now - f.start); // age in milliseconds
+                const left = f.x - f.frames[0].width / 2;
+                fwCtx.globalAlpha = 1;
+                if (t < RISE_MS) {
+                    fwCtx.drawImage(f.frames[0], left, f.y + 35 * (1 - t / RISE_MS)); // part a
+                } else if (t < RISE_MS + BURST_MS) {
+                    fwCtx.drawImage(f.frames[1], left, f.y); // part b
+                } else {
+                    fwCtx.globalAlpha = Math.max(0, 1 - (t - RISE_MS - BURST_MS) / FADE_MS); // part c
+                    fwCtx.drawImage(f.frames[2], left, f.y);
+                }
+                return t < RISE_MS + BURST_MS + FADE_MS; // false removes it
+            });
+            if (fireworks.length) requestAnimationFrame(drawFireworks);
+        }
 
         // error handling
         const LOGIN_ERRORS = {

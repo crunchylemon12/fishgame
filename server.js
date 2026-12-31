@@ -216,6 +216,39 @@ const HATS = [
       worn: { width: 170, x: 28, y: -100 } },
 ];
 
+// fireworks!
+const FIREWORK_DATES = ['12-30', '12-31', '01-01', '07-04'];
+const FIREWORK_COLORS = ['#ff4d4d', '#ffd23f', '#4dff88', '#4dc3ff', '#c77dff', '#ff7ac8'];
+const FIREWORK_EVERY_SECONDS = 4;
+
+// pick random from a list
+const pickOne = list => list[Math.floor(Math.random() * list.length)];
+
+
+// checks if time - 12 hours is time on the list, so 1 am still counts as day before
+function isFireworkNight() {
+    const evening = new Date(Date.now() - 12 * 60 * 60 * 1000);
+    const parts = new Intl.DateTimeFormat('en-us', {timeZone: 'America/New_York', month: '2-digit', day: '2-digit'}).formatToParts(evening);
+    const month = parts.find(p => p.type === 'month').value;
+    const day = parts.find(p => p.type === 'day').value;
+    return FIREWORK_DATES.includes(month + '-' + day);
+} // returns true or false if it is or isn't a firework night
+
+setInterval (() => {
+    if (!isFireworkNight()) return;
+    broadcast({ // sends message to everyone 
+        type: 'firework',
+        kind: pickOne([1, 2]),
+        color: pickOne(FIREWORK_COLORS),
+        x: 200 + Math.random() * 480,
+        y: -5 + Math.random() * 20
+    });
+}, FIREWORK_EVERY_SECONDS * 1000);
+
+
+
+
+
 // Claude: Sent to every player so the shop, bait and inventory windows can list items, prices and effects.
 const shopCatalog = { bobbers: BOBBERS, rods: RODS, baits: BAITS, chum: CHUM, hats: HATS };
 
@@ -451,7 +484,7 @@ const TREE_GIFTS = {
     // Claude: Christmas 2026: 750 bananas, 10 Golden Bait uses (a 10-use pack) and 1 Mythic Chum.
     '2026-12-25': { bananas: 750, golden: 10, mythicChum: 1 },
     '2026-12-31': { bananas: 200, hat: '2027' },
-    '2027-1-1':   { bananas: 750, golden: 25, hat: '2027' },
+    '2027-01-01':   { bananas: 750, golden: 25, hat: '2027' },
 };
 const treeOut = day => day <= TREE_LAST_DAY;
 const treeGiftFor = day => TREE_GIFTS[day] || TREE_DEFAULT_GIFT;
