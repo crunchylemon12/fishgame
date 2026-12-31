@@ -240,7 +240,6 @@ function isFireworkNight() {
 
 
 function isMidnightShow() {
-    return true;
     const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
     const get = type => parts.find(p => p.type === type).value;
     return get('month') === '01' && get('day') === '01' && get('hour') === '00' && Number(get('minute')) < FAST_MINUTES;
