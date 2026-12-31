@@ -114,7 +114,17 @@
             font-size: 14px;
             white-space: nowrap;
             pointer-events: none;
-            text-shadow: 2px 2px 0px #ffffff;
+
+            /* white outline around player labels */
+            text-shadow: 
+                -1px -1px 0 #ffffff,
+                1px -1px 0 #ffffff,
+                -1px 1px 0 #ffffff,
+                1px 1px 0 #ffffff,  
+                -2px 0 0 #ffffff,
+                2px 0 0 #ffffff,
+                0 2px 0 #ffffff,
+                0 -2px 0 #ffffff;
         }
         #popup {
             position: fixed;
