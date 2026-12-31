@@ -221,6 +221,10 @@ const FIREWORK_DATES = ['12-30', '12-31', '01-01', '07-04'];
 const FIREWORK_COLORS = ['#ff4d4d', '#ffd23f', '#4dff88', '#4dc3ff', '#c77dff', '#ff7ac8'];
 const FIREWORK_EVERY_SECONDS = 4;
 
+// midnight show
+const FAST_SECONDS = 1;    
+const FAST_MINUTES = 10;   
+
 // pick random from a list
 const pickOne = list => list[Math.floor(Math.random() * list.length)];
 
@@ -234,16 +238,29 @@ function isFireworkNight() {
     return FIREWORK_DATES.includes(month + '-' + day);
 } // returns true or false if it is or isn't a firework night
 
-setInterval (() => {
+
+function isMidnightShow() {
+    return true;
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date());
+    const get = type => parts.find(p => p.type === type).value;
+    return get('month') === '01' && get('day') === '01' && get('hour') === '00' && Number(get('minute')) < FAST_MINUTES;
+}
+
+let secondsWaited = 0;
+setInterval(() => {
+    secondsWaited++;
+    const every = isMidnightShow() ? FAST_SECONDS : FIREWORK_EVERY_SECONDS;
+    if (secondsWaited < every) return;     // Claude: not time yet
+    secondsWaited = 0;
     if (!isFireworkNight()) return;
-    broadcast({ // sends message to everyone 
+    broadcast({
         type: 'firework',
         kind: pickOne([1, 2]),
         color: pickOne(FIREWORK_COLORS),
         x: 200 + Math.random() * 480,
         y: -5 + Math.random() * 20
     });
-}, FIREWORK_EVERY_SECONDS * 1000);
+}, 1000);
 
 
 
