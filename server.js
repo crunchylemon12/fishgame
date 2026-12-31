@@ -212,6 +212,8 @@ const HATS = [
     // Claude: Christmas Eve 2026 gift from the tree (not for sale).
     { id: 'santa', name: 'Santa Hat', desc: 'Merry Christmas!', image: 'items/hats/santa.png',
       worn: { width: 215, x: -9, y: -35 } }
+    { id: '2027', name: 'NYE 2027 Hat', desc: 'Happy New Year 2027!', image: 'items/hats/2027.png',
+      worn: { width: 215, x: -9, y: -35 } }
 ];
 
 // Claude: Sent to every player so the shop, bait and inventory windows can list items, prices and effects.
@@ -448,6 +450,8 @@ const TREE_GIFTS = {
     '2026-12-24': { bananas: 150, hat: 'santa' },
     // Claude: Christmas 2026: 750 bananas, 10 Golden Bait uses (a 10-use pack) and 1 Mythic Chum.
     '2026-12-25': { bananas: 750, golden: 10, mythicChum: 1 },
+    '2026-12-31': { bananas: 200, hat: '2027' },
+    '2027-1-1':   { bananas: 750, golden: 25, hat: '2027' },
 };
 const treeOut = day => day <= TREE_LAST_DAY;
 const treeGiftFor = day => TREE_GIFTS[day] || TREE_DEFAULT_GIFT;
