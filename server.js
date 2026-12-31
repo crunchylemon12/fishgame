@@ -213,7 +213,7 @@ const HATS = [
     { id: 'santa', name: 'Santa Hat', desc: 'Merry Christmas!', image: 'items/hats/santa.png',
       worn: { width: 215, x: -9, y: -35 } },
     { id: '2027', name: 'NYE 2027 Hat', desc: 'Happy New Year 2027!', image: 'items/hats/2027.png',
-      worn: { width: 215, x: -9, y: -35 } },
+      worn: { width: 200, x: 0, y: 30 } },
 ];
 
 // Claude: Sent to every player so the shop, bait and inventory windows can list items, prices and effects.
